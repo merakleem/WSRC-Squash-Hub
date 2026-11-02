@@ -190,9 +190,11 @@ function _renderUpcoming(league) {
   const admin = can('leagues');
   const content = document.getElementById('mainContent');
   document.getElementById('pageTitle').textContent = league.name;
-  document.getElementById('topbarActions').innerHTML = admin ? `
-    <button class="btn btn-outline" id="lguEdit">Edit announcement</button>
-    <button class="btn btn-primary" id="lguBuildTop"${(league.signup_count || 0) >= 2 ? '' : ' disabled'}>Build this league</button>` : '';
+  document.getElementById('topbarActions').innerHTML = `
+    ${can('players') ? '<button class="btn btn-outline" id="lguExport">Export players</button>' : ''}
+    ${admin ? `<button class="btn btn-outline" id="lguEdit">Edit announcement</button>
+    <button class="btn btn-primary" id="lguBuildTop"${(league.signup_count || 0) >= 2 ? '' : ' disabled'}>Build this league</button>` : ''}`;
+  document.getElementById('lguExport')?.addEventListener('click', () => exportLeaguePlayers(league));
 
   content.innerHTML = lguPageHTML({
     banner: admin ? _lguBannerHTML(league) : '',
@@ -310,6 +312,7 @@ export function renderLeagueDetail() {
       (league.setup_type === 'modern' || isDoubles) && canLeagues ? { action: 'print-schedule', label: 'Print Schedule' } : null,
       can('message') ? { action: 'message-players', label: 'Message Players' } : null,
       can('message') && can('players') ? { action: 'bulk-invite', label: 'Send Account Invites' } : null,
+      can('players') ? { action: 'export-players', label: 'Export Players' } : null,
       league.status !== 'completed' && canLeagues ? { action: 'end-league', label: 'End League', danger: true } : null,
       canLeagues ? { action: 'delete-league', label: 'Delete League', danger: true } : null,
     ], { label: 'League options' })}` : '';
@@ -326,6 +329,7 @@ export function renderLeagueDetail() {
       else if (action === 'print-schedule') printSchedule(league);
       else if (action === 'message-players') openMessagePlayersModal(league);
       else if (action === 'bulk-invite') openBulkInviteModal(league);
+      else if (action === 'export-players') exportLeaguePlayers(league);
       else if (action === 'end-league') {
         modal.open('End League', `
           <p>End <strong>${esc(league.name)}</strong>? All unreported matches will be skipped, and players will no longer be able to report scores. Reported scores will not be affected.</p>
@@ -919,6 +923,17 @@ function openAddPairModal(league, divisionId, divisionName) {
       toast(err.message || 'Could not add the pair', 'error');
     }
   });
+}
+
+// The players as a CSV download: name, phone, email, member status and
+// member number. The server names the file after the league.
+function exportLeaguePlayers(league) {
+  const a = document.createElement('a');
+  a.href = `/api/leagues/${league.id}/players.csv`;
+  a.download = '';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
 }
 
 function openReplacePairPlayerModal(leagueId, pairId, oldPlayerId, oldPlayerName) {

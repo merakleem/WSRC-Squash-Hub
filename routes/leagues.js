@@ -13,6 +13,7 @@ const { sanitizeMessageHtml, messagePlayers, invitePlayers } = require('../lib/p
 
 const { playDates } = require('../services/leagueService');
 const { planAddPair, addPair } = require('../services/addPair');
+const { csvFile, fileSlug } = require('../lib/csv');
 
 const router = express.Router();
 
@@ -128,6 +129,33 @@ router.get('/leagues', wrap(async (req, res) => {
     };
   }));
 }));
+
+// The league's players as a spreadsheet: name, phone, email, membership and
+// member number. Contact details are the Players and accounts permission's,
+// as they are everywhere else, so that is what this needs. An announced
+// league exports its signups; a built one, everyone playing in it (both
+// partners of each doubles pair). Recorded in the activity log, since it
+// hands contact details off the site.
+router.get('/leagues/:id/players.csv', requirePerm('players'),
+  audit('players', (req) => `exported the players of ${leagueModel.getLeagueById(Number(req.params.id))?.name || 'a league'}`),
+  wrap(async (req, res) => {
+    const league = leagueModel.getLeagueById(Number(req.params.id));
+    if (!league) return res.status(404).json({ error: 'League not found' });
+    const ids = league.status === 'upcoming'
+      ? getDB().prepare('SELECT player_id FROM league_signups WHERE league_id = ?').all(league.id)
+      : getDB().prepare('SELECT DISTINCT player_id FROM league_players WHERE league_id = ?').all(league.id);
+    const players = ids.length
+      ? getDB().prepare(`SELECT name, phone, email, is_member, member_number FROM players
+          WHERE id IN (${ids.map(() => '?').join(',')}) ORDER BY name COLLATE NOCASE`).all(...ids.map((r) => r.player_id))
+      : [];
+    const csv = csvFile(
+      ['Name', 'Phone', 'Email', 'Member status', 'Member number'],
+      players.map((p) => [p.name, p.phone, p.email, p.is_member ? 'Member' : 'Not a member', p.member_number]),
+    );
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${fileSlug(league.name, 'league')}-players.csv"`);
+    res.send(csv);
+  }));
 
 router.get('/leagues/:id', wrap(async (req, res) => {
   const id = Number(req.params.id);
