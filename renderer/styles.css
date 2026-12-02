@@ -381,7 +381,9 @@ h1, h2, h3, h4, h5, h6,
               color var(--t) var(--ease), box-shadow var(--t) var(--ease),
               opacity var(--t) var(--ease), transform var(--t-fast) var(--ease);
 }
-:where(button, .btn, [role="button"], [role="tab"]):not(:disabled):active { transform: scale(.97); }
+/* The press is for buttons that look like buttons. Rows, tabs and cards that
+   happen to be clickable keep still: a whole row shrinking reads as a glitch. */
+:where(.btn, .fm-big, .fm-cta, .fm-plain):not(:disabled):active { transform: scale(.97); }
 
 @keyframes motion-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes motion-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
@@ -392,7 +394,7 @@ h1, h2, h3, h4, h5, h6,
 .content.is-entering > * { animation: motion-fade 200ms var(--ease); }
 
 @media (prefers-reduced-motion: reduce) {
-  :where(button, .btn, [role="button"], [role="tab"]):not(:disabled):active { transform: none; }
+  :where(.btn, .fm-big, .fm-cta, .fm-plain):not(:disabled):active { transform: none; }
   .modal-overlay.open,
   .modal-overlay.open .modal,
   .content.is-entering > * { animation: none; }

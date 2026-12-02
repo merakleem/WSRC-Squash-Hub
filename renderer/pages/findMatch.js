@@ -493,7 +493,9 @@ function _adminPaint() {
   if (ad.sel) { content.innerHTML = `<div class="fma">${_adminPlayerHTML(ad.sel)}</div>`; return _adminWire(content); }
   const tabs = [['searching', 'Searching', ad.searching?.length], ['matches', 'Matches', ad.matches?.total]].map(([id, label, n]) =>
     `<button class="fma-tab${ad.tab === id ? ' is-sel' : ''}" role="tab" aria-selected="${ad.tab === id}" data-tab="${id}">${label}${n != null ? ` <span>${n}</span>` : ''}</button>`).join('');
-  content.innerHTML = `<div class="fma fm-in">
+  const fade = !ad.painted;
+  ad.painted = true;
+  content.innerHTML = `<div class="fma${fade ? ' fm-in' : ''}">
     <div class="fma-tabs" role="tablist" aria-label="Find a Match">${tabs}</div>
     ${ad.tab === 'searching' ? _adminSearchingHTML() : _adminMatchesHTML()}
   </div>`;
@@ -564,13 +566,20 @@ function _adminWire(root) {
   root.querySelector('.fma')?.addEventListener('click', async (e) => {
     const t = e.target.closest('[data-tab],[data-open-player],[data-open-match],[data-status],[data-page],[data-act]');
     if (!t || t.disabled) return;
-    if (t.dataset.tab) { ad.tab = t.dataset.tab; _adminPaint(); return _adminLoad(); }
-    if (t.dataset.openPlayer != null) { ad.sel = ad.searching[Number(t.dataset.openPlayer)]; return _adminPaint(); }
+    if (t.dataset.tab) {
+      // Switch at once if this tab has been seen; otherwise keep what is on
+      // screen until its list arrives, so the page never flashes empty.
+      ad.tab = t.dataset.tab;
+      const cached = ad.tab === 'searching' ? ad.searching : ad.matches;
+      if (cached) _adminPaint();
+      return _adminLoad();
+    }
+    if (t.dataset.openPlayer != null) { ad.sel = ad.searching[Number(t.dataset.openPlayer)]; ad.painted = false; return _adminPaint(); }
     if (t.dataset.openMatch) return _openMatch(Number(t.dataset.openMatch));
     if (t.dataset.status) { ad.status = t.dataset.status; ad.page = 1; return _adminLoad(); }
     if (t.dataset.page) { ad.page = Number(t.dataset.page); return _adminLoad(); }
     const act = t.dataset.act;
-    if (act === 'back-list') { ad.sel = null; return _adminPaint(); }
+    if (act === 'back-list') { ad.sel = null; ad.painted = false; return _adminPaint(); }
     if (act === 'admin-profile') return window.openPlayerProfile?.(Number(t.dataset.playerId));
     if (act === 'admin-cancel-search') {
       try { await window.api.famCancelSearch(Number(t.dataset.id)); toast('Search cancelled', 'success'); } catch (err) { toast(err.message, 'error'); }
