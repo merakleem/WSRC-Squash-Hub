@@ -123,7 +123,26 @@ function _allowed(perm, sentence) {
   return false;
 }
 
+// ===== TOP BAR EDGE =====
+// The top bar draws its bottom border only while the page under it is
+// scrolled. Most pages scroll .content itself, but a flush page scrolls its own
+// panels, so any vertical scroller inside the page counts: scroll events do
+// not bubble, hence the capture phase. A scroller that only moves sideways is
+// ignored, or swiping a table would wipe the edge.
+const _topbar = document.querySelector('.topbar');
+const _mainContent = document.getElementById('mainContent');
+function _syncTopbarEdge(scroller) {
+  _topbar.classList.toggle('is-scrolled', !!scroller && scroller.scrollTop > 0);
+}
+document.querySelector('.main-wrapper').addEventListener('scroll', (e) => {
+  const el = e.target;
+  if (!(el instanceof Element) || !_mainContent.contains(el)) return;
+  if (el.scrollHeight <= el.clientHeight) return;
+  _syncTopbarEdge(el);
+}, true);
+
 function renderPage() {
+  _syncTopbarEdge(null);
   const contentEl = document.querySelector('.content');
   contentEl.classList.remove('content--flush', 'content--dashboard', 'content--member-dash', 'content--schedule', 'content--court-booking', 'ca-page');
   _setConflictCursor(false); // clear any stuck drag cursor from the schedule page

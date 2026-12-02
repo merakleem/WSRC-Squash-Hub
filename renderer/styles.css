@@ -365,19 +365,39 @@ h1, h2, h3, h4, h5, h6,
 }
 .sidebar-overlay.open { display: block; }
 
+/* ===== APP WINDOW =====
+   On a wide screen the page sits in a rounded window inset into the navy
+   frame the sidebar is part of, so the nav reads as chrome and the page as the
+   thing you are working in. A phone keeps the page edge to edge: the sidebar
+   is a drawer there, and a frame would only cost width. */
+@media (min-width: 769px) {
+  .app-container { background: var(--primary); }
+  .main-wrapper {
+    margin: 8px 8px 8px 0;
+    border-radius: var(--radius-lg);
+    background: var(--bg);
+  }
+}
+
 /* ===== TOPBAR ===== */
+/* The same colour as the page, so at the top of a page the title sits on the
+   page itself. Its bottom edge appears only once the page has scrolled under
+   it (app.js sets .is-scrolled), which is the only time a line is needed to
+   tell the two apart. */
 .topbar {
   /* Taller by the status bar, which sits over the padding. */
   height: calc(var(--topbar-h) + var(--safe-top));
   padding-top: var(--safe-top);
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+  border-bottom: 1px solid transparent;
+  transition: border-color .15s;
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 0 24px;
   flex-shrink: 0;
 }
+.topbar.is-scrolled { border-bottom-color: var(--border); }
 
 .topbar-left {
   display: flex;
