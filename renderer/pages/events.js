@@ -170,6 +170,7 @@ async function _loadDetail() {
 
 async function _select(id) {
   ev.selectedId = id;
+  window.setRouteUrl?.(`/events/${id}`);
   ev.rosterOpen = false;
   ev.pendingGuests = 0;
   ev.view = 'detail';
@@ -562,7 +563,7 @@ function _wire(content) {
   }));
 
   content.querySelectorAll('[data-ev]').forEach((c) => c.addEventListener('click', () => _select(Number(c.dataset.ev))));
-  document.getElementById('evBack')?.addEventListener('click', () => { ev.view = 'list'; _paint(); });
+  document.getElementById('evBack')?.addEventListener('click', () => { ev.view = 'list'; window.setRouteUrl?.('/events'); _paint(); });
 
   document.getElementById('evEdit')?.addEventListener('click', () => _openModal('edit'));
   document.getElementById('evGoLink')?.addEventListener('click', () => {
@@ -903,6 +904,7 @@ function _wireModal(content) {
       // today the date landed on, and the saved event is selected.
       ev.tab = body.event_date < _todayIso() ? 'past' : 'upcoming';
       ev.selectedId = saved?.id ?? ev.selectedId;
+      if (ev.selectedId != null) window.setRouteUrl?.(`/events/${ev.selectedId}`);
       ev.view = 'detail';
       await _load(false);
     } catch (err) {

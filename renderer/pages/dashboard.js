@@ -428,6 +428,7 @@ export async function renderClubSettings() {
   const tab = resolveSettingsTab();
   if (!tab) return renderDenied(deniedSentenceForTab(state.settingsTab));
   state.settingsTab = tab;
+  window.setRouteUrl?.(`/club-settings/${tab}`);
   if (tab === 'staff' || tab === 'log' || tab === 'account') return renderNewSettingsTab(tab);
   const content = document.getElementById('mainContent');
   content.innerHTML = `<div style="padding:20px;color:var(--text-muted)">Loading…</div>`;

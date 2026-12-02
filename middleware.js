@@ -190,6 +190,7 @@ const emailLimiter = rateLimit({
 });
 
 module.exports = {
+  parseCookies,
   wrap,
   signSession,
   getSession,

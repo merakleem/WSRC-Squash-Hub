@@ -8,7 +8,16 @@ const express = require('express');
 const path = require('path');
 const crypto = require('crypto');
 const { getDB, schemaStatus } = require('./database/db');
-const { getSession, requireCsrf } = require('./middleware');
+const { getSession, requireCsrf, parseCookies } = require('./middleware');
+
+// ===== APP ADDRESSES =====
+// Every page of the app has its own address (renderer/router.js). Any GET for
+// a path with no file extension, outside /api, is one of them, and is answered
+// with the app itself, which then opens the page the address names.
+const AFTER_LOGIN = 'wsrc_after_login';
+const _isAppPage = (p) => !p.startsWith('/api') && !/\.[a-z0-9]+$/i.test(p);
+// Only an address on this site: one slash, not two (//evil.example), no backslash.
+const _safeAppPath = (u) => typeof u === 'string' && u.startsWith('/') && !u.startsWith('//') && !u.includes('\\') && _isAppPage(u.split('?')[0]);
 const { AVATAR_DIR, AVATAR_URL_BASE } = require('./lib/photos');
 const log = require('./lib/log');
 const errors = require('./lib/errors');
@@ -113,8 +122,23 @@ function createApp() {
   app.use((req, res, next) => {
     if (req.path === '/api/auth/token') return next();
     const session = getSession(req);
-    if (!session) return res.redirect('/login');
+    if (!session) {
+      // A signed-out visit to an app page (a link someone was sent, or a
+      // bookmark) is remembered, so signing in lands there, not on Home.
+      if (req.method === 'GET' && _isAppPage(req.path) && req.path !== '/') {
+        res.append('Set-Cookie', `${AFTER_LOGIN}=${encodeURIComponent(req.originalUrl)}; Path=/; Max-Age=900; HttpOnly; SameSite=Lax`);
+      }
+      return res.redirect('/login');
+    }
     req.session = session;
+    // Just signed in, with a page remembered from before: go there.
+    if (req.method === 'GET' && req.path === '/') {
+      const after = parseCookies(req)[AFTER_LOGIN];
+      if (after) {
+        res.append('Set-Cookie', `${AFTER_LOGIN}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax`);
+        if (_safeAppPath(after)) return res.redirect(after);
+      }
+    }
     next();
   });
 
@@ -194,6 +218,13 @@ function createApp() {
 
   // ===== 404 =====
   app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
+
+  // Any other app address opens the app, which draws the page it names.
+  app.get(/.*/, (req, res, next) => {
+    if (!_isAppPage(req.path)) return next();
+    res.setHeader('Cache-Control', 'no-store');
+    res.sendFile(path.join(__dirname, 'renderer', 'index.html'));
+  });
 
   // ===== ERRORS =====
   // Every route's wrap() sends its rejection here, as does a body the JSON

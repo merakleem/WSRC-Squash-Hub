@@ -1,35 +1,43 @@
 import './api.js';
 import { state, isAdmin, isMember, isStaff, can, _setConflictCursor } from './state.js';
 import { modal, toast, avatarHTML, playerInitials } from './utils.js';
-import { renderSchedule } from './schedule.js';
-
-import { renderClubActivity, renderClubSettings, renderDashboard } from './pages/dashboard.js';
 import { openMatchCard } from './matchCard.js';
-import { renderReportScore } from './pages/reportScore.js';
-import { renderPlayers } from './pages/players.js';
 import { renderPlayerProfile, openPlayerProfile } from './pages/playerProfile.js';
 import { openPickupGameModal } from './pages/ladderMatch.js';
 import { openReportScoreModal } from './pages/reportScoreModal.js';
-import { renderLadder, resetLadderSeason } from './pages/ladder.js';
-import { renderLeagues } from './pages/leagues.js';
-import { renderLeagueDetail, resetLeagueEditMode } from './pages/leagueDetail.js';
-import { renderCreateLeague } from './pages/createLeague.js';
-import { renderTournaments, renderTournamentDetail } from './pages/tournaments.js';
-import { renderCreateTournament } from './pages/createTournament.js';
-import { renderEvents } from './pages/events.js';
-import { renderCourtBooking } from './pages/courtBooking.js';
-import { renderSettings } from './pages/settings.js';
-import { renderFindMatch } from './pages/findMatch.js';
-import { renderStaffMember, renderDenied } from './pages/staffSettings.js';
 import { beginVisit, paintNav } from './unread.js';
+import { pathFor, parse, PARENT } from './router.js';
+
+// ===== PAGES, LOADED ON FIRST VISIT =====
+// Each page's code is fetched the first time it is opened, not all at sign-in.
+// The browser keeps a module once it has it, so a second visit is instant.
+const PAGES = {
+  dashboard: () => import('./pages/dashboard.js'),
+  schedule: () => import('./schedule.js'),
+  reportScore: () => import('./pages/reportScore.js'),
+  players: () => import('./pages/players.js'),
+  ladder: () => import('./pages/ladder.js'),
+  leagues: () => import('./pages/leagues.js'),
+  leagueDetail: () => import('./pages/leagueDetail.js'),
+  createLeague: () => import('./pages/createLeague.js'),
+  tournaments: () => import('./pages/tournaments.js'),
+  createTournament: () => import('./pages/createTournament.js'),
+  events: () => import('./pages/events.js'),
+  courtBooking: () => import('./pages/courtBooking.js'),
+  settings: () => import('./pages/settings.js'),
+  findMatch: () => import('./pages/findMatch.js'),
+  staff: () => import('./pages/staffSettings.js'),
+};
+// The league page keeps an edit mode that must end when you leave it. Only
+// once its code has loaded is there anything to end.
+let _leagueDetailMod = null;
 
 // ===== NAVIGATION =====
+// `pushHistory` adds a browser history entry for the new address; without it
+// the current entry is replaced (a tab switch inside a page, or arriving from
+// the address bar or the back button).
 function navigate(page, params = {}, { pushHistory = true } = {}) {
-  if (page !== 'leagueDetail') resetLeagueEditMode();
-  if (pushHistory) {
-    state.navHistory.push({ page: state.page, currentPlayer: state.currentPlayer, currentLeague: state.currentLeague, currentTournamentId: state.currentTournamentId });
-    history.pushState({ inApp: true }, '');
-  }
+  if (page !== 'leagueDetail') _leagueDetailMod?.resetLeagueEditMode();
   state.page = page;
   if (params.league) state.currentLeague = params.league;
   if (params.player) state.currentPlayer = params.player;
@@ -67,51 +75,50 @@ function navigate(page, params = {}, { pushHistory = true } = {}) {
   const showBack = !isOwnProfile && (page === 'leagueDetail' || page === 'createLeague' || page === 'playerProfile' || page === 'tournamentDetail' || page === 'createTournament' || page === 'staffMember');
   btnBack.style.display = showBack ? 'inline-flex' : 'none';
 
-  // Persist for refresh
-  const navSnap = { page };
-  if (state.currentLeague?.id)       navSnap.leagueId     = state.currentLeague.id;
-  if (state.currentPlayer?.id)       navSnap.playerId     = state.currentPlayer.id;
-  if (state.currentTournamentId != null) navSnap.tournamentId = state.currentTournamentId;
-  if (page === 'clubSettings' && state.settingsTab) navSnap.settingsTab = state.settingsTab;
-  if (page === 'staffMember' && state.currentStaffId != null) navSnap.staffId = state.currentStaffId;
-  sessionStorage.setItem('navState', JSON.stringify(navSnap));
+  // The address bar follows the page. Depth counts the app's own entries, so
+  // Back knows whether there is an app page behind this one to return to.
+  const url = pathFor(page, state);
+  const here = location.pathname + location.search;
+  const depth = history.state?.depth ?? 0;
+  if (pushHistory && url !== here) history.pushState({ app: true, depth: depth + 1 }, '', url);
+  else history.replaceState({ app: true, depth }, '', url);
 
   renderPage();
 }
 
-function _goBack() {
-  const prev = state.navHistory.pop();
-  if (prev) {
-    state.currentPlayer       = prev.currentPlayer;
-    state.currentLeague       = prev.currentLeague;
-    state.currentTournamentId = prev.currentTournamentId;
-    navigate(prev.page, {}, { pushHistory: false });
-  } else {
-    navigate('players', {}, { pushHistory: false });
-  }
+/** Keep the address in step with a selection made inside a page (no new history entry). */
+function setRouteUrl(url) {
+  if (url && url !== location.pathname + location.search) history.replaceState({ ...(history.state || {}), app: true }, '', url);
 }
 
-// In-app back button
-document.getElementById('btnBack').addEventListener('click', () => {
-  if (state.navHistory.length > 0) {
-    history.back(); // moves browser history back, which fires popstate → _goBack()
+/**
+ * Open whatever page the address bar names: on arrival, and when the browser
+ * goes back or forward. A record named by id is fetched first.
+ */
+async function routeFromUrl() {
+  const { page, params, load } = parse(location.pathname, location.search);
+  try {
+    if (load === 'player') { await openPlayerProfile(params.playerId, { pushHistory: false }); return; }
+    if (load === 'league') { navigate('leagueDetail', { league: { id: params.leagueId } }, { pushHistory: false }); return; }
+  } catch (_) {
+    navigate(page === 'playerProfile' ? 'players' : 'leagues', {}, { pushHistory: false });
+    return;
   }
+  navigate(page, params, { pushHistory: false });
+}
+
+// In-app Back: the previous app page when there is one, else the list this
+// page belongs to (a link opened straight onto a player has nothing behind it).
+document.getElementById('btnBack').addEventListener('click', () => {
+  if ((history.state?.depth ?? 0) > 0) history.back();
+  else navigate(PARENT[state.page] || 'dashboard');
 });
 
-// Native back gesture (iOS swipe, Android back button)
-window.addEventListener('popstate', () => {
-  if (state.navHistory.length > 0) {
-    _goBack();
-  }
-  // If navHistory is empty the browser has navigated past our app — let it proceed
-});
+// The browser's back and forward buttons, and the swipe on a phone.
+window.addEventListener('popstate', () => { routeFromUrl(); });
 
 document.querySelectorAll('.nav-item').forEach((el) => {
-  el.addEventListener('click', () => {
-    state.navHistory = [];
-    history.replaceState({ inApp: false }, ''); // reset browser history anchor; swipe-back from here exits the app
-    navigate(el.dataset.page, {}, { pushHistory: false });
-  });
+  el.addEventListener('click', () => navigate(el.dataset.page));
 });
 
 // A page someone may not use (a followed link, a restored tab) renders Not
@@ -120,7 +127,7 @@ const PAGE_TITLES = { schedule: 'Court Schedule', createLeague: 'New League', cr
 function _allowed(perm, sentence) {
   if (can(perm)) return true;
   document.getElementById('pageTitle').textContent = PAGE_TITLES[state.page] || '';
-  renderDenied(sentence);
+  PAGES.staff().then((m) => m.renderDenied(sentence));
   return false;
 }
 
@@ -161,32 +168,46 @@ function renderPage() {
   document.body.classList.toggle('page-fm', state.page === 'findMatch' && !isAdmin());
   contentEl.classList.remove('content--flush', 'content--dashboard', 'content--member-dash', 'content--schedule', 'content--court-booking', 'ca-page');
   _setConflictCursor(false); // clear any stuck drag cursor from the schedule page
+  // Only the newest navigation draws: a page whose code arrives after the
+  // member has already moved on is dropped.
+  const token = ++_renderToken;
+  const run = (key, fn, before) => PAGES[key]().then((m) => {
+    if (token !== _renderToken) return;
+    if (key === 'leagueDetail') _leagueDetailMod = m;
+    if (before) m[before]();
+    m[fn]();
+  }).catch((err) => {
+    if (token !== _renderToken) return;
+    toast('This page could not be loaded. Check your connection and try again.', 'error');
+    console.error(err);
+  });
   switch (state.page) {
-    case 'dashboard':        renderDashboard(); break;
-    case 'players':          renderPlayers(); break;
-    case 'ladder':           resetLadderSeason(); renderLadder(); break;
-    case 'findMatch':        if (isAdmin() ? !can('schedule') : !isMember()) { navigate('dashboard'); return; } renderFindMatch(); break;
-    case 'activity':         renderClubActivity(); break;
-    case 'schedule':         if (!_allowed('schedule', 'The court schedule is managed by staff with the Court schedule and bookings permission.')) return; renderSchedule(); break;
-    case 'clubSettings':     renderClubSettings(); break;
-    case 'leagues':          renderLeagues(); break;
-    case 'leagueDetail':     renderLeagueDetail(); break;
-    case 'createLeague':     if (!_allowed('leagues', 'Creating a league needs the Leagues permission.')) return; renderCreateLeague(); break;
+    case 'dashboard':        run('dashboard', 'renderDashboard'); break;
+    case 'players':          run('players', 'renderPlayers'); break;
+    case 'ladder':           run('ladder', 'renderLadder', 'resetLadderSeason'); break;
+    case 'findMatch':        if (isAdmin() ? !can('schedule') : !isMember()) { navigate('dashboard'); return; } run('findMatch', 'renderFindMatch'); break;
+    case 'activity':         run('dashboard', 'renderClubActivity'); break;
+    case 'schedule':         if (!_allowed('schedule', 'The court schedule is managed by staff with the Court schedule and bookings permission.')) return; run('schedule', 'renderSchedule'); break;
+    case 'clubSettings':     run('dashboard', 'renderClubSettings'); break;
+    case 'leagues':          run('leagues', 'renderLeagues'); break;
+    case 'leagueDetail':     run('leagueDetail', 'renderLeagueDetail'); break;
+    case 'createLeague':     if (!_allowed('leagues', 'Creating a league needs the Leagues permission.')) return; run('createLeague', 'renderCreateLeague'); break;
     case 'playerProfile':    renderPlayerProfile(); break;
-    case 'reportScore':      renderReportScore(); break;
-    case 'events':           renderEvents(); break;
-    case 'eventDetail':      renderEvents(); break;
-    case 'tournaments':      renderTournaments(); break;
-    case 'tournamentDetail': renderTournamentDetail(); break;
-    case 'createTournament': if (!_allowed('tournaments', 'Creating a tournament needs the Tournaments permission.')) return; renderCreateTournament(); break;
-    case 'staffMember':      renderStaffMember(); break;
+    case 'reportScore':      run('reportScore', 'renderReportScore'); break;
+    case 'events':           run('events', 'renderEvents'); break;
+    case 'eventDetail':      run('events', 'renderEvents'); break;
+    case 'tournaments':      run('tournaments', 'renderTournaments'); break;
+    case 'tournamentDetail': run('tournaments', 'renderTournamentDetail'); break;
+    case 'createTournament': if (!_allowed('tournaments', 'Creating a tournament needs the Tournaments permission.')) return; run('createTournament', 'renderCreateTournament'); break;
+    case 'staffMember':      run('staff', 'renderStaffMember'); break;
     // Members only, and admins are not players: the tab is hidden for them, so
     // a stale restored page must not be a way back onto it either.
-    case 'courtBooking':     if (isAdmin() || !isMember()) { navigate('dashboard'); return; } renderCourtBooking(); break;
+    case 'courtBooking':     if (isAdmin() || !isMember()) { navigate('dashboard'); return; } run('courtBooking', 'renderCourtBooking'); break;
     // A member's own settings; an admin account is not a player and has none.
-    case 'settings':         if (isAdmin()) { navigate('dashboard'); return; } renderSettings(); break;
+    case 'settings':         if (isAdmin()) { navigate('dashboard'); return; } run('settings', 'renderSettings'); break;
   }
 }
+let _renderToken = 0;
 
 // ===== HAMBURGER MENU =====
 // Module-scoped so the account popover and the drawer's profile header can
@@ -309,10 +330,16 @@ document.addEventListener('click', (e) => {
   if (!id) return;
   openMatchCard(id);
 });
-window.renderReportScore = renderReportScore;
-// Needed by pages/players.js after recording games/scores
-window.renderLadder = renderLadder;
-window.renderDashboard = renderDashboard;
+window.setRouteUrl = setRouteUrl;
+// Called by other modules after a score is recorded; each loads its page first.
+window.renderReportScore = (...a) => PAGES.reportScore().then((m) => m.renderReportScore(...a));
+window.renderLadder = (...a) => PAGES.ladder().then((m) => m.renderLadder(...a));
+window.renderDashboard = (...a) => PAGES.dashboard().then((m) => m.renderDashboard(...a));
+// A tournament match's score is entered in the bracket's own modal. Until the
+// tournaments page has loaded, load it and hand over to the real one it sets.
+if (!window.openTournamentScore) {
+  window.openTournamentScore = (id) => PAGES.tournaments().then(() => window.openTournamentScore(id));
+}
 
 // ===== INIT =====
 window.addEventListener('DOMContentLoaded', async () => {
@@ -322,9 +349,8 @@ window.addEventListener('DOMContentLoaded', async () => {
     navigator.serviceWorker?.register('/sw.js').catch(() => {});
   }
 
-  // Mark the initial browser history entry as the app base so that
-  // swiping back past all in-app pages exits to the previous URL (login).
-  history.replaceState({ inApp: false }, '');
+  // The first entry is the app's base: Back from here leaves the app.
+  history.replaceState({ app: true, depth: 0 }, '', location.pathname + location.search);
 
   try {
     state.currentUser = await fetch('/api/me').then((r) => r.json());
@@ -392,31 +418,8 @@ window.addEventListener('DOMContentLoaded', async () => {
 
   state.players = await window.api.getPlayers();
 
-  // Restore last page on refresh
-  let restored = false;
-  try {
-    const saved = JSON.parse(sessionStorage.getItem('navState') || 'null');
-    if (saved?.page && saved.page !== 'dashboard') {
-      if (saved.page === 'leagueDetail' && saved.leagueId) {
-        const league = await window.api.getLeague(saved.leagueId);
-        navigate('leagueDetail', { league });
-        restored = true;
-      } else if (saved.page === 'playerProfile' && saved.playerId) {
-        // The list row is a name and an id; the profile is its history, its
-        // ladder standing and the club's seasons. Handing over the row rendered
-        // a page with none of that, and a phone reloads the tab every time it
-        // comes back to the app - so on a phone this was the usual way in.
-        await openPlayerProfile(saved.playerId, { pushHistory: false });
-        restored = true;
-      } else if (saved.page === 'tournamentDetail' && saved.tournamentId != null) {
-        navigate('tournamentDetail', { tournamentId: saved.tournamentId });
-        restored = true;
-      } else if (saved.page !== 'createLeague' && saved.page !== 'createTournament') {
-        navigate(saved.page, { settingsTab: saved.settingsTab, staffId: saved.staffId });
-        restored = true;
-      }
-    }
-  } catch (_) {}
-
-  if (!restored) navigate('dashboard');
+  // Open the page the address names: a refresh stays where it was, and a link
+  // someone was sent opens on that page.
+  try { sessionStorage.removeItem('navState'); } catch (_) { /* storage off */ }
+  await routeFromUrl();
 });
