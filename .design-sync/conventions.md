@@ -42,6 +42,19 @@ Type: body is Inter 13.5px. Headings, big numbers and scores are Barlow 700/800 
 
 Layout classes worth reusing: `league-grid` (auto-fill card grid, 300px min), `tr-groups-grid` (two columns, one on phones), `tr-detail` (tournament page body, 960px max).
 
+## Design principles
+
+Every screen should make it obvious where to look and what to do next.
+
+- **One obvious action per screen.** Each screen has a single main job and one primary button for it. Anything else is a secondary button or a link. If two actions compete, one belongs on another screen or behind a click.
+- **One focus, one column.** Don't put a second column of information beside the main content (an activity feed, a detail panel, "select an item" placeholders). Selecting something opens it as its own view, in place or on its own page, and Back returns to the list.
+- **Say exactly what's needed.** Headings are short labels or plain sentences ("Find a Match with a player at your level", "Courts right now"). No eyebrow text above headings, no taglines and no paragraph restating the heading. If a sentence doesn't change what the user does, cut it.
+- **Hide detail until it's asked for.** Secondary information (descriptions, history, rules, advanced options) sits behind a "Show more", a disclosure row, or the item's own page. The default view shows the minimum needed to act.
+- **Set things up one question at a time.** A setup flow asks one question per step: a progress bar, a short question, answer rows and one Continue button. Only Back and close (X) beside it.
+- **Content sits on the page.** The page is a rounded window inside the navy frame (desktop), and its top bar matches the page colour, showing a bottom border only after scrolling. Use cards to group content that belongs together, not to frame every section.
+- **Photos are the club's own,** used sparingly as an accent (a banner or tile), never as a dark full-page background behind content.
+- **`<SectionLabel>`** is for labelling a group of items (a table, a list), never as an eyebrow above a headline.
+
 ## Rules the app keeps
 
 - Exactly one `variant="primary"` button per screen; everything beside it is `secondary`. Cancel comes before the primary in `<FormActions>`.
