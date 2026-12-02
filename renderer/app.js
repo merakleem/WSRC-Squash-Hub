@@ -19,6 +19,7 @@ import { renderCreateTournament } from './pages/createTournament.js';
 import { renderEvents } from './pages/events.js';
 import { renderCourtBooking } from './pages/courtBooking.js';
 import { renderSettings } from './pages/settings.js';
+import { renderFindMatch } from './pages/findMatch.js';
 import { renderStaffMember, renderDenied } from './pages/staffSettings.js';
 import { beginVisit, paintNav } from './unread.js';
 
@@ -157,12 +158,14 @@ function renderPage() {
   _syncTopbarEdge(null);
   const contentEl = document.querySelector('.content');
   _markPageEnter(contentEl);
+  document.body.classList.toggle('page-fm', state.page === 'findMatch' && !isAdmin());
   contentEl.classList.remove('content--flush', 'content--dashboard', 'content--member-dash', 'content--schedule', 'content--court-booking', 'ca-page');
   _setConflictCursor(false); // clear any stuck drag cursor from the schedule page
   switch (state.page) {
     case 'dashboard':        renderDashboard(); break;
     case 'players':          renderPlayers(); break;
     case 'ladder':           resetLadderSeason(); renderLadder(); break;
+    case 'findMatch':        if (isAdmin() ? !can('schedule') : !isMember()) { navigate('dashboard'); return; } renderFindMatch(); break;
     case 'activity':         renderClubActivity(); break;
     case 'schedule':         if (!_allowed('schedule', 'The court schedule is managed by staff with the Court schedule and bookings permission.')) return; renderSchedule(); break;
     case 'clubSettings':     renderClubSettings(); break;
@@ -366,6 +369,12 @@ window.addEventListener('DOMContentLoaded', async () => {
   // through the API.
   if (!isAdmin() && isMember()) {
     document.getElementById('navCourtBooking').style.display = '';
+  }
+
+  // Find a Match books courts, so it is for members too; the club side gets
+  // its view of who is searching with the court schedule permission.
+  if ((!isAdmin() && isMember()) || (isAdmin() && can('schedule'))) {
+    document.getElementById('navFindMatch').style.display = '';
   }
 
   // Tournaments are for everyone: members sign up from there.

@@ -657,6 +657,54 @@ const MIGRATIONS = [
       h.createIndex('CREATE INDEX idx_activity_log_at ON activity_log (at)');
     },
   },
+  {
+    id: 35, name: 'find a match: preferences, searches and the matches it books',
+    up: (db, h) => {
+      // A player's saved answers. `hours` is a JSON list of "day-hour" keys,
+      // day 0 = Monday, hour = start hour in club time; `presets` remembers
+      // which tiles they ticked so the setup reopens as they left it.
+      h.createTable(`CREATE TABLE fam_prefs (
+        player_id INTEGER PRIMARY KEY REFERENCES players(id) ON DELETE CASCADE,
+        hours TEXT NOT NULL DEFAULT '[]',
+        presets TEXT NOT NULL DEFAULT '[]',
+        custom INTEGER NOT NULL DEFAULT 0,
+        range TEXT NOT NULL DEFAULT 'close',
+        notice_hours INTEGER NOT NULL DEFAULT 24,
+        courts TEXT,
+        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      )`);
+      // One row per time a player pressed Find a match. Times are UTC instants.
+      h.createTable(`CREATE TABLE fam_searches (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+        started_at TEXT NOT NULL,
+        ends_at TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'searching',
+        ended_at TEXT,
+        match_id INTEGER
+      )`);
+      h.createIndex(`CREATE UNIQUE INDEX idx_fam_searches_one_active ON fam_searches (player_id) WHERE status = 'searching'`);
+      h.createIndex('CREATE INDEX idx_fam_searches_status ON fam_searches (status, started_at)');
+      // A match Find a Match booked. Date and time are club wall-clock, like bookings.
+      h.createTable(`CREATE TABLE fam_matches (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        player1_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+        player2_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+        rating1 INTEGER,
+        rating2 INTEGER,
+        waited1_hours REAL,
+        waited2_hours REAL,
+        court_id INTEGER REFERENCES courts(id),
+        date TEXT NOT NULL,
+        start_time TEXT NOT NULL,
+        booking_id INTEGER REFERENCES bookings(id) ON DELETE SET NULL,
+        status TEXT NOT NULL DEFAULT 'booked',
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        cancelled_at TEXT
+      )`);
+      h.createIndex('CREATE INDEX idx_fam_matches_date ON fam_matches (date, start_time)');
+    },
+  },
 ];
 
 /**

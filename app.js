@@ -183,6 +183,7 @@ function createApp() {
   app.use('/api', require('./routes/activity'));
   app.use('/api', require('./routes/schedule'));
   app.use('/api', require('./routes/bookings'));
+  app.use('/api', require('./routes/findMatch'));
   app.use('/api', require('./routes/courts'));
   app.use('/api', require('./routes/tournaments'));
   app.use('/api', require('./routes/settings'));
