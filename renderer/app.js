@@ -141,9 +141,22 @@ document.querySelector('.main-wrapper').addEventListener('scroll', (e) => {
   _syncTopbarEdge(el);
 }, true);
 
+// A new page fades in. The class stays on just long enough for the page's
+// first render (some pages fill in after a fetch), then comes off so later
+// re-renders - a filter, a sort - don't flicker.
+let _enterTimer = null;
+function _markPageEnter(contentEl) {
+  contentEl.classList.remove('is-entering');
+  void contentEl.offsetWidth; // restart the animation on the same element
+  contentEl.classList.add('is-entering');
+  clearTimeout(_enterTimer);
+  _enterTimer = setTimeout(() => contentEl.classList.remove('is-entering'), 600);
+}
+
 function renderPage() {
   _syncTopbarEdge(null);
   const contentEl = document.querySelector('.content');
+  _markPageEnter(contentEl);
   contentEl.classList.remove('content--flush', 'content--dashboard', 'content--member-dash', 'content--schedule', 'content--court-booking', 'ca-page');
   _setConflictCursor(false); // clear any stuck drag cursor from the schedule page
   switch (state.page) {

@@ -45,6 +45,12 @@
   --shadow:        0 1px 4px rgba(0,0,0,.08), 0 2px 12px rgba(0,0,0,.05);
   --shadow-md:     0 4px 16px rgba(0,0,0,.12);
 
+  /* Motion. Every hover, press and state change eases over one of these
+     rather than snapping; the MOTION section below applies them app-wide. */
+  --ease:          cubic-bezier(.2, .7, .2, 1);
+  --t-fast:        120ms;
+  --t:             180ms;
+
   /* Semantic tokens. The pp-, ldr- and db- sections each used to carry their
      own literals, which is how one club ended up with four greens for a win
      and four reds for a loss. Anything meaning-bearing belongs here. */
@@ -365,6 +371,33 @@ h1, h2, h3, h4, h5, h6,
 }
 .sidebar-overlay.open { display: block; }
 
+/* ===== MOTION =====
+   Nothing should snap. Anything you can hover or press eases its colours over
+   --t and gives a slight press on click; a dialog fades and rises in; a new
+   page fades in. :where() keeps these at zero specificity, so a component's
+   own transition or transform always wins over the default. */
+:where(button, a, [role="button"], [role="tab"], input, select, textarea, summary, label, tbody tr) {
+  transition: background-color var(--t) var(--ease), border-color var(--t) var(--ease),
+              color var(--t) var(--ease), box-shadow var(--t) var(--ease),
+              opacity var(--t) var(--ease), transform var(--t-fast) var(--ease);
+}
+:where(button, .btn, [role="button"], [role="tab"]):not(:disabled):active { transform: scale(.97); }
+
+@keyframes motion-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes motion-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.modal-overlay.open { animation: motion-fade var(--t) var(--ease); }
+.modal-overlay.open .modal { animation: motion-rise 220ms var(--ease); }
+/* Opacity only: a transform here would trap any fixed-position button on the
+   page (the ladder's Enter a match) inside the fading element. */
+.content.is-entering > * { animation: motion-fade 200ms var(--ease); }
+
+@media (prefers-reduced-motion: reduce) {
+  :where(button, .btn, [role="button"], [role="tab"]):not(:disabled):active { transform: none; }
+  .modal-overlay.open,
+  .modal-overlay.open .modal,
+  .content.is-entering > * { animation: none; }
+}
+
 /* ===== APP WINDOW =====
    On a wide screen the page sits in a rounded window inset into the navy
    frame the sidebar is part of, so the nav reads as chrome and the page as the
@@ -554,13 +587,15 @@ h1, h2, h3, h4, h5, h6,
   line-height: 1;
   color: var(--text);
   cursor: pointer;
-  transition: background .15s, color .15s, border-color .15s;
+  transition: background-color var(--t) var(--ease), color var(--t) var(--ease),
+              border-color var(--t) var(--ease), box-shadow var(--t) var(--ease),
+              transform var(--t-fast) var(--ease);
 }
 .btn svg { width: 14px; height: 14px; flex-shrink: 0; }
 .btn:disabled { opacity: .4; cursor: not-allowed; }
 
 .btn-primary { background: var(--primary); color: #fff; }
-.btn-primary:hover:not(:disabled) { background: var(--primary-hover); }
+.btn-primary:hover:not(:disabled) { background: var(--primary-hover); box-shadow: 0 3px 10px rgba(30,39,88,.25); }
 
 .btn-secondary,
 .btn-outline {
