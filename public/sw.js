@@ -7,22 +7,24 @@
 // when the network fails.
 //
 // What it does not do: cache anything that was a redirect (a signed-out /api
-// call redirects to /login), anything but GET, anything cross-origin, or any
-// page outside the app (login, invite, reset, health). No push, no background
+// call redirects to a sign-in page), anything but GET, anything cross-origin, or any
+// page outside the app (both sign-in pages, invite, reset, health). No push, no background
 // sync - those need a backend the club does not have yet.
 //
 // Bump VERSION when the caching rules change; the old cache is dropped on
 // activate. Cached files themselves need no bump: they are refreshed on every
 // successful online fetch.
 
-const VERSION = 'wsrc-v1';
+const VERSION = 'wsrc-v2';
 
 // API answers worth having when the network is gone: what the booking page
 // and the dashboard read. Matched on the path, query string ignored.
 const OFFLINE_API = ['/api/me', '/api/schedule', '/api/my-bookings', '/api/players', '/api/courts', '/api/booking-types'];
 
-// Never cached: the auth pages, the health probe, and anything with side effects.
-const NEVER = ['/login', '/logout', '/health', '/invite/', '/reset-password/', '/forgot-password', '/api/backups', '/sw.js'];
+// Never cached: the auth pages (the player ones, the staff sign-in under
+// /admin and the staff links under /staff/), the health probe, and anything
+// with side effects.
+const NEVER = ['/login', '/logout', '/admin', '/staff/', '/health', '/invite/', '/reset-password/', '/forgot-password', '/api/backups', '/sw.js'];
 
 function classify(url) {
   if (url.origin !== self.location.origin) return 'ignore';

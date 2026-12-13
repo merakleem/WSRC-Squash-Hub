@@ -1,6 +1,8 @@
-// Staff accounts beside the unchanged admin login: invites, permissions on
-// every admin route, the activity log, two-step sign-in with an
-// authenticator app and backup codes, resets, disabling, and View as.
+// Staff accounts beside the admin account: invites, permissions on every
+// admin route, the activity log, two-step sign-in with an authenticator app
+// and backup codes, resets, disabling, and View as. Staff and the admin
+// account sign in on the staff page; staff-signin.test.js covers keeping it
+// apart from the player sign-in.
 // Run: node --test test/staff-accounts.test.js
 process.env.RESEND_API_KEY = 'test-key';
 delete process.env.EMAIL_REDIRECT_TO;
@@ -38,12 +40,11 @@ suite('staff accounts', async ({ ok, t }) => {
     dbm.run("INSERT INTO courts (name, sort_order) VALUES ('Court 1', 1)");
   });
   const admin = client(app);
-  ok('the admin login is unchanged', await admin.login('', ADMIN_PW) === '302' && (await admin.me()).role === 'admin');
+  ok('the admin account signs in on the staff page, as before with a blank email', await admin.login('', ADMIN_PW) === '302' && (await admin.me()).role === 'admin');
   ok('and may do everything', (await admin.me()).permissions.length === 11);
 
   console.log('\nINVITING');
-  let r = await admin.send('POST', '/api/staff', { name: 'Sam Patel', email: 'priya@x.invalid', permissions: ['leagues'] });
-  ok('a player\'s email is refused, with the alias hint', r.status === 400 && r.body.field === 'email' && /Gmail alias such as jordan\+staff@gmail.com/.test(r.body.error), JSON.stringify(r.body));
+  let r;
   ok('no name', (await admin.send('POST', '/api/staff', { email: 'a@b.co' })).body.error === 'Enter their name.');
   r = await admin.send('POST', '/api/staff', { name: 'Sam Patel', email: 'sam+staff@x.invalid', permissions: ['leagues', 'scores', 'nonsense'] });
   ok('Sam is invited', r.status === 200 && r.body.staff.status === 'invited', JSON.stringify(r.body));
@@ -51,11 +52,14 @@ suite('staff accounts', async ({ ok, t }) => {
   ok('the same email twice is refused', (await admin.send('POST', '/api/staff', { name: 'X', email: 'SAM+staff@x.invalid' })).body.error === 'A staff account already uses this email.');
   const invite = sent.find((m) => toOf(m) === 'sam+staff@x.invalid');
   ok('the invite email', invite?.subject === "You're invited to help run Play WSRC" && invite.text.includes('Hi Sam, you\'ve been invited to Play WSRC as staff.'), JSON.stringify(invite));
+  ok('names the staff sign-in page', /After that, sign in on the staff sign-in page: http:\/\/[^\s]+\/admin\n/.test(invite.text) && /<a href="http:\/\/[^"]+\/admin">/.test(invite.html));
+  ok('and says the email can be shared', invite.text.includes('You can use the same email and password as your player account, or different ones.'));
   const samId = r.body.staff.id;
 
   const sam = client(app);
   let page = await sam.text(linkIn(invite));
   ok('the landing page', page.includes('Set up your staff account') && page.includes('sam+staff@x.invalid') && page.includes('Activate account') && !page.includes('class="sa-steps"'));
+  ok('is on the staff side, and says where to sign in next time', page.includes('<span class="staff-tag">Staff</span>') && /From now on, sign in at <strong>http:\/\/[^<]+\/admin<\/strong>/.test(page));
   let post = await sam.agent.post(linkIn(invite)).type('form').send({ name: 'Sam Patel', password: 'short', confirm: 'short' });
   ok('a short password is refused', post.text.includes('Password must be at least 8 characters.'));
   post = await sam.agent.post(linkIn(invite)).type('form').send({ name: 'Sam Patel', password: 'staffpass1', confirm: 'staffpass1' });
@@ -109,7 +113,7 @@ suite('staff accounts', async ({ ok, t }) => {
   r = await sam.send('POST', '/api/account/password', { current: 'wrong', password: 'newpass12', confirm: 'newpass12' });
   ok('a wrong current password is refused', r.status === 400 && r.body.field === 'current');
   const samElsewhere = client(app);
-  await samElsewhere.login('sam+staff@x.invalid', 'staffpass1');
+  await samElsewhere.staffLogin('sam+staff@x.invalid', 'staffpass1');
   ok('Sam is signed in on a second device', (await samElsewhere.me()).role === 'staff');
   r = await sam.send('POST', '/api/account/password', { current: 'staffpass1', password: 'newpass12', confirm: 'newpass12' });
   ok('changing it works', r.status === 200);
@@ -146,24 +150,24 @@ suite('staff accounts', async ({ ok, t }) => {
   ok('backup codes are stored hashed', db.prepare('SELECT code_hash FROM staff_backup_codes WHERE staff_id = ?').all(jordanId).every((c) => c.code_hash.startsWith('$2')));
 
   const j2 = client(app);
-  post = await j2.agent.post('/login').type('form').send({ email: 'jordan@x.invalid', password: 'jordanpass' });
-  ok('signing in again asks for a code', post.status === 302 && post.headers.location === '/login/code');
-  page = await j2.text('/login/code');
+  post = await j2.agent.post('/admin').type('form').send({ email: 'jordan@x.invalid', password: 'jordanpass' });
+  ok('signing in again asks for a code', post.status === 302 && post.headers.location === '/admin/code');
+  page = await j2.text('/admin/code');
   ok('the code page names the account', page.includes('Enter your code') && page.includes('Signing in as jordan@x.invalid') && page.includes('Use a backup code instead'));
-  post = await j2.agent.post('/login/code').type('form').send({ code: '123456' });
+  post = await j2.agent.post('/admin/code').type('form').send({ code: '123456' });
   ok('a wrong code says how many tries are left', post.status === 401 && post.text.includes('4 attempts left.'), post.text.match(/class="error">([^<]*)/)?.[1]);
   ok('and does not sign in', (await j2.getStatus('/api/me')) === '302');
-  post = await j2.agent.post('/login/backup').type('form').send({ code: codes[0].toLowerCase() });
+  post = await j2.agent.post('/admin/backup').type('form').send({ code: codes[0].toLowerCase() });
   ok('a backup code works, in any case', post.status === 302 && (await j2.me()).name === 'Jordan Lee');
   const j3 = client(app);
-  await j3.agent.post('/login').type('form').send({ email: 'jordan@x.invalid', password: 'jordanpass' });
-  post = await j3.agent.post('/login/backup').type('form').send({ code: codes[0] });
+  await j3.agent.post('/admin').type('form').send({ email: 'jordan@x.invalid', password: 'jordanpass' });
+  post = await j3.agent.post('/admin/backup').type('form').send({ code: codes[0] });
   ok('but only once', post.status === 401 && post.text.includes('already used'));
-  for (let i = 0; i < 4; i++) post = await j3.agent.post('/login/code').type('form').send({ code: '111111' });
+  for (let i = 0; i < 4; i++) post = await j3.agent.post('/admin/code').type('form').send({ code: '111111' });
   ok('five wrong tries lock the account for 15 minutes', post.status === 429 && post.text.includes('Too many wrong codes. Wait 15 minutes'));
   const j4 = client(app);
-  await j4.agent.post('/login').type('form').send({ email: 'jordan@x.invalid', password: 'jordanpass' });
-  post = await j4.agent.post('/login/code').type('form').send({ code: codeFor(secret, 1) });
+  await j4.agent.post('/admin').type('form').send({ email: 'jordan@x.invalid', password: 'jordanpass' });
+  post = await j4.agent.post('/admin/code').type('form').send({ code: codeFor(secret, 1) });
   ok('even the right code waits out the lock', post.status === 429);
 
   console.log('\nA RESET');
@@ -172,6 +176,7 @@ suite('staff accounts', async ({ ok, t }) => {
   ok('the admin account sends a reset', (await admin.send('POST', `/api/staff/${jordanId}/reset`)).status === 200);
   const reset = sent.find((m) => toOf(m) === 'jordan@x.invalid');
   ok('the reset email', reset.subject === 'Reset your Play WSRC staff password' && reset.text.includes('The club administrator sent you a password reset.'));
+  ok('names the staff sign-in page too', /After that, sign in on the staff sign-in page: http:\/\/[^\s]+\/admin\n/.test(reset.text));
   const j5 = client(app);
   post = await j5.agent.post(linkIn(reset)).type('form').send({ password: 'brandnew99', confirm: 'brandnew99' });
   ok('a reset clears two-step, and a required one is set up again', post.status === 302 && post.headers.location === '/staff/two-step/setup');
@@ -183,10 +188,10 @@ suite('staff accounts', async ({ ok, t }) => {
   ok('the admin account disables Sam', (await admin.send('POST', `/api/staff/${samId}/disable`)).body.staff.status === 'disabled');
   ok('he is signed out at once', (await sam.getStatus('/api/me')) === '302');
   const again = client(app);
-  ok('and cannot sign in', (await again.agent.post('/login').type('form').send({ email: 'sam.p@x.invalid', password: 'newpass12' })).status === 401);
+  ok('and cannot sign in', (await again.agent.post('/admin').type('form').send({ email: 'sam.p@x.invalid', password: 'newpass12' })).status === 401);
   ok('his name stays in the log', (await admin.get('/api/activity-log')).entries.some((e) => e.actor === 'Sam Patel'));
   ok('enabling brings him back as he was', (await admin.send('POST', `/api/staff/${samId}/enable`)).body.staff.status === 'active'
-    && (await again.agent.post('/login').type('form').send({ email: 'sam.p@x.invalid', password: 'newpass12' })).status === 302);
+    && (await again.agent.post('/admin').type('form').send({ email: 'sam.p@x.invalid', password: 'newpass12' })).status === 302);
 
   console.log('\nCANCELLING AN INVITE');
   r = await admin.send('POST', '/api/staff', { name: 'Chris Nguyen', email: 'chris@x.invalid' });

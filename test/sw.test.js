@@ -15,7 +15,7 @@ function world() {
     async put(req, res) { store.set(typeof req === 'string' ? req : req.url, res); },
     async match(req) { return store.get(typeof req === 'string' ? new URL(req, 'https://app.test').href : req.url) || undefined; },
   };
-  const caches = { async open() { return cache; }, async keys() { return ['wsrc-v0', 'wsrc-v1']; }, deleted: [], async delete(k) { this.deleted.push(k); } };
+  const caches = { async open() { return cache; }, async keys() { return ['wsrc-v1', 'wsrc-v2']; }, deleted: [], async delete(k) { this.deleted.push(k); } };
   const ctx = {
     self: { location: { origin: 'https://app.test' }, addEventListener: (n, f) => { listeners[n] = f; }, skipWaiting() {}, clients: { async claim() {} } },
     caches, URL, console,
@@ -41,6 +41,8 @@ suite('the offline shell', async ({ ok }) => {
   console.log('WHAT IT TOUCHES');
   ok('a POST is left to the browser', !(await w.respond(req('/api/reservations', { method: 'POST' }))).handled);
   ok('the login page is left alone', !(await w.respond(req('/login'))).handled);
+  ok('so is the staff sign-in page', !(await w.respond(req('/admin'))).handled);
+  ok('and a staff invite link', !(await w.respond(req('/staff/invite/abc'))).handled);
   ok('so is the health probe', !(await w.respond(req('/health'))).handled);
   ok('and an API call that is not on the offline list', !(await w.respond(req('/api/leagues'))).handled);
   ok('and anything cross-origin', !(await w.respond(req('https://fonts.googleapis.com/css2'))).handled);
@@ -80,5 +82,5 @@ suite('the offline shell', async ({ ok }) => {
 
   console.log('ACTIVATION');
   await new Promise((resolve) => w.listeners.activate({ waitUntil: (p) => p.then(resolve) }));
-  ok('old caches are dropped on activate, the current one kept', w.caches.deleted.join() === 'wsrc-v0');
+  ok('old caches are dropped on activate, the current one kept', w.caches.deleted.join() === 'wsrc-v1');
 });

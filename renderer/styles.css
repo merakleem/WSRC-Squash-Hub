@@ -12223,6 +12223,11 @@ body.is-viewing-as .hamburger-btn { top: calc(38px + var(--safe-top) + (var(--to
 
 /* ── Staff list ── */
 .sa-staff-list { display: flex; flex-direction: column; }
+.sa-signin-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 14px 20px; }
+.sa-signin-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.sa-signin-title { font-size: 13.5px; font-weight: 600; color: var(--text); }
+.sa-signin-desc { font-size: 12.5px; color: var(--text-muted); overflow-wrap: anywhere; }
+.sa-signin-desc strong { color: var(--text); font-weight: 600; }
 .sa-staff-cols, .sa-staff-row {
   display: grid; grid-template-columns: minmax(0, 1.8fr) 110px 130px 150px; gap: 12px; align-items: center;
   padding: 12px 20px;

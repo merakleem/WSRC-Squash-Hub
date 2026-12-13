@@ -94,6 +94,7 @@ const STATUS = { active: ['Active', 'pill--green'], invited: ['Invited', 'pill--
 const _pill = (status) => `<span class="pill ${STATUS[status][1]}">${STATUS[status][0]}</span>`;
 
 const PLUS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>';
+const COPY = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>';
 const INFO = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg>';
 
 /** A labelled switch row, using the app's one switch (.ps-switch). */
@@ -115,6 +116,27 @@ function _fieldError(input, message) {
 
 // ===== STAFF ACCOUNTS: THE LIST =====
 
+// Staff sign in on their own page, which nothing on the player side links
+// to, so the admin account needs its address to hand out.
+const _staffSignInUrl = () => `${location.origin}/admin`;
+
+function _signInLinkRow() {
+  return `<div class="sa-signin-row">
+    <div class="sa-signin-text">
+      <span class="sa-signin-title">Staff sign-in page</span>
+      <span class="sa-signin-desc">Staff sign in at <strong>${esc(_staffSignInUrl())}</strong>, not on the player page.</span>
+    </div>
+    <button type="button" class="btn btn-secondary btn-sm" id="saCopySignIn">${COPY}<span>Copy link</span></button>
+  </div>`;
+}
+
+function _wireSignInLink(root) {
+  root.querySelector('#saCopySignIn')?.addEventListener('click', () => {
+    navigator.clipboard?.writeText(_staffSignInUrl())
+      .then(() => toast('Link copied', 'success'), () => toast("Couldn't copy the link. Select it and copy it instead.", 'error'));
+  });
+}
+
 async function _renderStaffList(body) {
   document.getElementById('topbarActions').innerHTML = `<button class="btn btn-primary btn-sm" id="saInviteBtn">${PLUS}<span>Invite staff member</span></button>`;
   document.getElementById('saInviteBtn').addEventListener('click', () => window.navigate('staffMember', { staffId: null }));
@@ -123,11 +145,12 @@ async function _renderStaffList(body) {
     body.innerHTML = `<div style="max-width:860px"><div class="table-card"><div class="empty-state">
       <strong style="font-size:15px;color:var(--text)">No staff accounts yet</strong>
       <p style="max-width:420px;line-height:1.5">Invite each staff member and choose what they can do.</p>
-      <p style="max-width:420px;line-height:1.5">Each staff member needs their own email, different from their player account's.</p>
+      <p style="max-width:440px;line-height:1.5">Staff sign in on their own page at <strong style="color:var(--text);font-weight:600">${esc(_staffSignInUrl())}</strong>. They can use the same email as their player account.</p>
     </div></div></div>`;
     return;
   }
   body.innerHTML = `<div style="max-width:860px;display:flex;flex-direction:column;gap:16px">
+    ${_signInLinkRow()}
     <div class="table-card">
       <div class="sa-staff-cols"><span>Staff member</span><span>Status</span><span>Two-step</span><span>Last signed in</span></div>
       <div class="sa-staff-list">
@@ -145,6 +168,7 @@ async function _renderStaffList(body) {
     </div>
     <p class="sa-help" style="margin:0">Only the admin account manages staff accounts: it is not a permission, so no one can grant themselves access. Disabled accounts are kept so their names stay in the activity log.</p>
   </div>`;
+  _wireSignInLink(body);
   body.querySelectorAll('[data-staff]').forEach((a) => a.addEventListener('click', (e) => {
     e.preventDefault();
     window.navigate('staffMember', { staffId: Number(a.dataset.staff) });
@@ -206,7 +230,7 @@ export async function renderStaffMember() {
         <div class="season-settings" style="margin-bottom:0">
           <div class="form-group"><label class="form-label" for="fInvName">Name</label><input class="form-control" id="fInvName" type="text" placeholder="Their full name" autocomplete="off"></div>
           <div class="form-group" style="margin-bottom:0"><label class="form-label" for="fInvEmail">Email</label><input class="form-control" id="fInvEmail" type="email" placeholder="name@example.com" autocomplete="off">
-            <p class="sa-help">This must be different from the email on their player account, if they have one.</p>
+            <p class="sa-help">It can be the same email as their player account. Staff sign in on the staff sign-in page, so the two never clash.</p>
           </div>
         </div>
       </div>

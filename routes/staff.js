@@ -19,7 +19,7 @@ function _sendInvite(req, s) {
   getDB().prepare('UPDATE staff_accounts SET invite_token_hash = ?, invite_expires = ?, invited_at = ? WHERE id = ?')
     .run(hash, later(staff.INVITE_DAYS * 86400000), new Date().toISOString(), s.id);
   if (!emailConfigured()) return Promise.resolve({ ok: true });
-  return sendEmail({ to: s.email, ...staffInviteEmail({ name: s.name, url: `${appUrl(req)}/staff/invite/${raw}` }) });
+  return sendEmail({ to: s.email, ...staffInviteEmail({ name: s.name, url: `${appUrl(req)}/staff/invite/${raw}`, signInUrl: `${appUrl(req)}/admin` }) });
 }
 
 function _view(id) {
@@ -123,7 +123,7 @@ router.post('/staff/:id/reset', requireAdmin, emailLimiter, _loadStaff, wrap(asy
   getDB().prepare('UPDATE staff_accounts SET reset_token_hash = ?, reset_expires = ? WHERE id = ?')
     .run(hash, later(staff.RESET_MINUTES * 60000), s.id);
   if (emailConfigured()) {
-    const sent = await sendEmail({ to: s.email, ...staffResetEmail({ url: `${appUrl(req)}/staff/reset/${raw}` }) });
+    const sent = await sendEmail({ to: s.email, ...staffResetEmail({ url: `${appUrl(req)}/staff/reset/${raw}`, signInUrl: `${appUrl(req)}/admin` }) });
     if (!sent.ok) return res.status(502).json({ error: "Couldn't send the password reset. Try again." });
   }
   auditLog.record({ area: 'staff', text: `sent a staff password reset to ${s.name}` });

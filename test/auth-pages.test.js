@@ -48,12 +48,35 @@ suite('the sign-in pages', async ({ ok, t }) => {
   console.log('SIGNING IN STILL WORKS');
   ok('a member signs in', await post('/login', { email: 'mona@x.invalid', password: 'pw12345678' }) === '302');
   ok('the admin signs in with a blank email', await post('/login', { email: '', password: process.env.SITE_PASSWORD }) === '302');
+  ok('on the staff page too', await post('/admin', { email: '', password: process.env.SITE_PASSWORD }) === '302');
   const bad = await postBody('/login', { email: 'mona@x.invalid', password: 'nope' });
   ok('a wrong password is refused', /Invalid email or password\./.test(bad));
   ok('and the error reads on the dark panel', /class="error"/.test(bad) && /#ffb4a8/.test(bad));
   ok('with the form still there to retry', /<form method="POST" action="\/login">/.test(bad));
   const badAdmin = await postBody('/login', { email: '', password: 'nope' });
   ok('a wrong site password is refused', /Incorrect password\./.test(badAdmin));
+  ok('on the staff page too', /Incorrect password\./.test(await postBody('/admin', { email: '', password: 'nope' })));
+
+  console.log('NOTHING ON THE PLAYER PAGE MENTIONS STAFF');
+  const visible = (html) => html.replace(/<style>[\s\S]*?<\/style>/, '');
+  ok('no staff tag, link or wording', !/staff/i.test(visible(login)) && !/staff/i.test(visible(bad)) && !/staff/i.test(visible(badAdmin)));
+
+  console.log('THE STAFF SIGN-IN PAGE');
+  const staffLogin = await get('/admin');
+  ok('the same shell', /class="shot"/.test(staffLogin) && /class="panel"/.test(staffLogin) && /<body class="is-login">/.test(staffLogin));
+  ok('with its own headline and blurb', /<h2 class="headline">Club staff\.<\/h2>/.test(staffLogin) && /for the people who run WSRC\./.test(staffLogin));
+  ok('a Staff tag above the heading', /<div class="panel-head">\s*<span class="staff-tag">Staff<\/span>\s*<h1>Staff sign-in<\/h1>/.test(staffLogin));
+  ok('in the club tan with white text', /\.staff-tag \{[^}]*color: #fff; background: #a38560;/.test(staffLogin));
+  ok('which moves above the headline on a phone', /<div class="intro">\s*<img class="crest"[^>]*>\s*<span class="staff-tag">Staff<\/span>/.test(staffLogin) && /\.is-login \.intro \.staff-tag \{ display: inline-flex;/.test(staffLogin));
+  ok('the form posts to the staff page', /<form method="POST" action="\/admin">/.test(staffLogin));
+  ok('no link to the player page', !/href="\/login"/.test(staffLogin));
+  ok('its own forgot-password page', /class="foot-link" href="\/admin\/forgot-password">Forgot password\?/.test(staffLogin));
+  const staffForgot = await get('/admin/forgot-password');
+  ok('which says to ask the administrator', /Ask the club administrator to send you a reset link\./.test(staffForgot) && /<span class="staff-tag">Staff<\/span>/.test(staffForgot));
+  ok('and leads back to staff sign-in', /href="\/admin">Back to staff sign-in/.test(staffForgot));
+  const staffExpired = await get('/staff/invite/nosuchtoken');
+  ok('an expired staff link stays on the staff side', /<h1>Link expired<\/h1>/.test(staffExpired) && /href="\/admin">Back to staff sign-in/.test(staffExpired));
+  ok('a code page with nothing pending goes back to staff sign-in', /action="\/admin"/.test(await get('/admin/code')));
 
   console.log('THE PAGES THAT SHARE THE SHELL');
   const invite = await get('/invite/goodinvite');

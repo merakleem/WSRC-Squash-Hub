@@ -3,16 +3,27 @@ const bcrypt = require('bcryptjs');
 const { getDB } = require('../database/db');
 const {
   wrap, setSessionCookie, getSession, setPendingSignIn, getPendingSignIn, clearPendingSignIn,
+  loginLimiter, setSignInDoor,
 } = require('../middleware');
-const { sendEmail, isConfigured: emailConfigured } = require('../lib/email');
+const { sendEmail, isConfigured: emailConfigured, appUrl } = require('../lib/email');
 const staff = require('../lib/staff');
 const log = require('../lib/log');
-const { authPage, messagePage, loginPage, serverEsc: esc } = require('./auth');
+const { authPage: _authPage, messagePage: _messagePage, staffLoginPage, serverEsc: esc } = require('./auth');
 
-// The sign-in pages that are staff accounts' alone: the authenticator code
-// after the password, backup codes, the invite landing page, a password
-// reset, setting up two-step sign-in, and confirming a new email. They render
-// in the same shell as the login page, which is otherwise unchanged.
+const ADMIN_PASSWORD = process.env.SITE_PASSWORD;
+
+// Every page here is on the staff side of the sign-in shell.
+const authPage = (opts) => _authPage({ ...opts, door: 'staff' });
+const messagePage = (title, heading, message, link) => _messagePage(title, heading, message, link, { door: 'staff' });
+
+// The staff side's sign-in, apart from the players': the staff sign-in page
+// (where the admin account signs in too), the authenticator code after the
+// password, backup codes, the invite landing page, a password reset, setting
+// up two-step sign-in, and confirming a new email. They render in the same
+// shell as the player login, marked as the staff side.
+//
+// Staff emails are looked up only here, and player emails only at /login, so
+// one person can use the same email for both accounts.
 const router = express.Router();
 
 const APPS = 'Works with Google Authenticator, Microsoft Authenticator, 1Password and Apple Passwords.';
@@ -31,6 +42,7 @@ function finishSignIn(res, s) {
   getDB().prepare('UPDATE staff_accounts SET last_signed_in_at = ? WHERE id = ?').run(new Date().toISOString(), s.id);
   clearPendingSignIn(res);
   setSessionCookie(res, { role: 'staff', staffId: s.id, sv: s.session_version });
+  setSignInDoor(res, 'staff');
   res.redirect('/');
 }
 
@@ -45,7 +57,7 @@ function pendingFor(req, purpose) {
 
 const expiredLogin = (res) => {
   clearPendingSignIn(res);
-  return res.send(loginPage({ info: "That took a while, so the sign-in expired. Enter your password again and you'll get a fresh code prompt." }));
+  return res.send(staffLoginPage({ info: "That took a while, so the sign-in expired. Enter your password again and you'll get a fresh code prompt." }));
 };
 
 /** Start two-step setup for `s` with a fresh secret, then go to the setup page. */
@@ -54,18 +66,49 @@ function startSetup(res, s, { inFlow, fromAccount = false }) {
   res.redirect('/staff/two-step/setup');
 }
 
-// ===== THE PASSWORD STEP (from POST /login in auth.js) =====
+// ===== THE STAFF SIGN-IN PAGE =====
+
+router.get('/admin', (req, res) => {
+  if (getSession(req)) return res.redirect('/');
+  res.send(staffLoginPage());
+});
+
+router.post('/admin', loginLimiter, wrap(async (req, res) => {
+  if (!req.body) return res.status(400).send(staffLoginPage({ error: 'Bad request.' }));
+  const { email, password } = req.body;
+
+  // The admin account: a blank email and the club password, as on /login.
+  if (!email || !String(email).trim()) {
+    if (ADMIN_PASSWORD && password === ADMIN_PASSWORD) {
+      setSessionCookie(res, { role: 'admin' });
+      setSignInDoor(res, 'staff');
+      return res.redirect('/');
+    }
+    return res.status(401).send(staffLoginPage({ error: 'Incorrect password.' }));
+  }
+
+  const s = staff.getByEmail(email);
+  if (!s) return res.status(401).send(staffLoginPage({ error: 'Invalid email or password.' }));
+  return passwordSignIn(req, res, s, password);
+}));
+
+router.get('/admin/forgot-password', (req, res) => {
+  res.send(messagePage('Forgot Password', 'Forgot password',
+    'Ask the club administrator to send you a reset link. They can do it from Settings, Staff accounts. Your player account has its own password, and resetting one never changes the other.'));
+});
+
+// ===== THE PASSWORD STEP =====
 
 async function passwordSignIn(req, res, s, password) {
-  const invalid = () => res.status(401).send(loginPage({ error: 'Invalid email or password.' }));
+  const invalid = () => res.status(401).send(staffLoginPage({ error: 'Invalid email or password.' }));
   if (s.status === 'invited') {
-    return res.status(401).send(loginPage({ error: 'Your account has not been activated yet. Check your email for an invite link, or contact your administrator.' }));
+    return res.status(401).send(staffLoginPage({ error: 'Your account has not been activated yet. Check your email for an invite link, or contact your administrator.' }));
   }
   if (s.status !== 'active' || !s.password_hash) return invalid();
   if (!(await bcrypt.compare(String(password || ''), s.password_hash))) return invalid();
   if (s.totp_enabled_at) {
     setPendingSignIn(res, { purpose: 'code', staffId: s.id, sv: s.session_version });
-    return res.redirect('/login/code');
+    return res.redirect('/admin/code');
   }
   if (s.require_two_step) return startSetup(res, s, { inFlow: false });
   return finishSignIn(res, s);
@@ -78,15 +121,15 @@ function codePage(s, { error } = {}) {
     title: 'Enter Your Code',
     heading: 'Enter your code',
     sub: 'Open your authenticator app and enter the 6-digit code for Play WSRC.',
-    body: `<form method="POST" action="/login/code">
+    body: `<form method="POST" action="/admin/code">
       <div class="fields">
         <label class="field"><span>Code</span><input type="text" class="sa-code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000000" autofocus></label>
       </div>
       <button type="submit">Verify</button>
     </form>`,
     error,
-    link: { href: '/login/backup', text: 'Use a backup code instead' },
-    after: `<p class="sa-apps" style="text-align:center">Signing in as ${esc(s.email)} · <a href="/login/cancel">Not you?</a></p>`,
+    link: { href: '/admin/backup', text: 'Use a backup code instead' },
+    after: `<p class="sa-apps" style="text-align:center">Signing in as ${esc(s.email)} · <a href="/admin/cancel">Not you?</a></p>`,
   });
 }
 
@@ -95,30 +138,30 @@ function backupPage({ error } = {}) {
     title: 'Use a Backup Code',
     heading: 'Use a backup code',
     sub: 'One of the codes you saved when you set up two-step sign-in. Each works once.',
-    body: `<form method="POST" action="/login/backup">
+    body: `<form method="POST" action="/admin/backup">
       <div class="fields">
         <label class="field"><span>Backup code</span><input type="text" class="sa-code sa-code--backup" name="code" autocomplete="off" maxlength="9" placeholder="XXXX-XXXX" autofocus></label>
       </div>
       <button type="submit">Verify</button>
     </form>`,
     error,
-    link: { href: '/login/code', text: 'Use your authenticator app instead' },
+    link: { href: '/admin/code', text: 'Use your authenticator app instead' },
     after: '<p class="sa-apps" style="text-align:center">Lost your codes too? Ask the club administrator to send a password reset; it also resets two-step sign-in.</p>',
   });
 }
 
 const lockedPage = (res) => {
   clearPendingSignIn(res);
-  return res.status(429).send(loginPage({ error: `Too many wrong codes. Wait ${staff.LOCK_MINUTES} minutes, then sign in again.` }));
+  return res.status(429).send(staffLoginPage({ error: `Too many wrong codes. Wait ${staff.LOCK_MINUTES} minutes, then sign in again.` }));
 };
 
-router.get('/login/code', (req, res) => {
+router.get('/admin/code', (req, res) => {
   const found = pendingFor(req, 'code');
   if (!found) return expiredLogin(res);
   res.send(codePage(found.s));
 });
 
-router.post('/login/code', (req, res) => {
+router.post('/admin/code', (req, res) => {
   const found = pendingFor(req, 'code');
   if (!found) return expiredLogin(res);
   const { s } = found;
@@ -134,12 +177,12 @@ router.post('/login/code', (req, res) => {
   finishSignIn(res, s);
 });
 
-router.get('/login/backup', (req, res) => {
+router.get('/admin/backup', (req, res) => {
   if (!pendingFor(req, 'code')) return expiredLogin(res);
   res.send(backupPage());
 });
 
-router.post('/login/backup', (req, res) => {
+router.post('/admin/backup', (req, res) => {
   const found = pendingFor(req, 'code');
   if (!found) return expiredLogin(res);
   const { s } = found;
@@ -153,9 +196,9 @@ router.post('/login/backup', (req, res) => {
   finishSignIn(res, s);
 });
 
-router.get('/login/cancel', (req, res) => {
+router.get('/admin/cancel', (req, res) => {
   clearPendingSignIn(res);
-  res.redirect('/login');
+  res.redirect('/admin');
 });
 
 // ===== SETTING A PASSWORD: THE INVITE AND A RESET =====
@@ -171,15 +214,16 @@ function passwordForm(action, { name = null, submit }) {
   </form>`;
 }
 
-function invitePage(token, s, { error, name } = {}) {
+function invitePage(req, token, s, { error, name } = {}) {
   return authPage({
     title: 'Set Up Your Staff Account',
     heading: 'Set up your staff account',
     sub: "You've been invited to help run Play WSRC. Choose a password to get started.",
     top: s.require_two_step ? steps(1) : '',
-    info: `You're signing in as <strong>${esc(s.email)}</strong>. This is a staff account, separate from any player account you have.`,
+    info: `You're signing in as <strong>${esc(s.email)}</strong>. You can use the same email and password as your player account, or different ones.`,
     body: passwordForm(`/staff/invite/${esc(token)}`, { name: name ?? s.name, submit: s.require_two_step ? 'Continue' : 'Activate account' }),
     error,
+    after: `<p class="sa-apps" style="text-align:center">From now on, sign in at <strong>${esc(appUrl(req))}/admin</strong></p>`,
   });
 }
 
@@ -191,7 +235,7 @@ router.get('/staff/invite/:token', (req, res) => {
   if (!s) {
     return res.send(messagePage('Link Expired', 'Link expired', 'This invite link is invalid or has expired. Ask the club administrator to send a new one from Settings, Staff accounts.'));
   }
-  res.send(invitePage(req.params.token, s));
+  res.send(invitePage(req, req.params.token, s));
 });
 
 router.post('/staff/invite/:token', wrap(async (req, res) => {
@@ -202,7 +246,7 @@ router.post('/staff/invite/:token', wrap(async (req, res) => {
   const name = String(req.body?.name || '').trim();
   const { password, confirm } = req.body || {};
   const problem = !name ? 'Enter your name.' : passwordProblem(password, confirm);
-  if (problem) return res.send(invitePage(req.params.token, s, { error: problem, name }));
+  if (problem) return res.send(invitePage(req, req.params.token, s, { error: problem, name }));
   const hash = await bcrypt.hash(String(password), 12);
   getDB().prepare(`UPDATE staff_accounts SET name = ?, password_hash = ?, password_changed_at = ?, status = 'active',
     invite_token_hash = NULL, invite_expires = NULL WHERE id = ?`).run(name, hash, new Date().toISOString(), s.id);
@@ -386,4 +430,3 @@ router.get('/staff/confirm-email/:token', wrap(async (req, res) => {
 }));
 
 module.exports = router;
-module.exports.passwordSignIn = passwordSignIn;

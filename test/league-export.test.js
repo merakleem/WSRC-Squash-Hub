@@ -57,7 +57,7 @@ suite('exporting a league\'s players', async ({ ok, t }) => {
   console.log('\nWHO MAY');
   ok('it is in the activity log', (await admin.get('/api/activity-log')).entries.some((e) => e.text === 'exported the players of Fall Doubles: 2026'));
   const staff = client(app);
-  await staff.login('lee@x.invalid', 'staffpass1');
+  await staff.staffLogin('lee@x.invalid', 'staffpass1');
   ok('staff without Players and accounts cannot', (await staff.agent.get(`/api/leagues/${leagueId}/players.csv`)).status === 403);
   const nobody = client(app);
   ok('nor can someone signed out', (await nobody.agent.get(`/api/leagues/${leagueId}/players.csv`)).status === 302);

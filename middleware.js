@@ -97,6 +97,34 @@ function clearSessionCookie(res) {
   res.append('Set-Cookie', `${COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax${SECURE_FLAG}; Max-Age=0`);
 }
 
+// ===== WHICH SIGN-IN PAGE =====
+// Players sign in at /login and staff at /admin; the admin account can use
+// either. A signed-out request has no session to say which page it belongs
+// on, so a staff or admin sign-in leaves this note behind. It holds no
+// identity, only which door to send this browser back to after signing out
+// or when a session runs out.
+const DOOR_COOKIE = 'wsrc_door';
+const DOOR_TTL_S = 365 * 24 * 60 * 60;
+const STAFF_LOGIN = '/admin';
+
+/** Remember the staff door for this browser, or forget it on a player sign-in. */
+function setSignInDoor(res, door) {
+  res.append('Set-Cookie', door === 'staff'
+    ? `${DOOR_COOKIE}=staff; Path=/; HttpOnly; SameSite=Lax${SECURE_FLAG}; Max-Age=${DOOR_TTL_S}`
+    : `${DOOR_COOKIE}=; Path=/; HttpOnly; SameSite=Lax${SECURE_FLAG}; Max-Age=0`);
+}
+
+/**
+ * The sign-in page for this browser. Staff always use the staff page and
+ * players the player page; the admin account goes back to whichever one it
+ * signed in on, which is also all a signed-out browser has to go on.
+ */
+function signInPath(req, session = null) {
+  if (session?.role === 'staff' || session?.viewingAsStaff) return STAFF_LOGIN;
+  if (session?.role === 'player' && !session.viewingAs) return '/login';
+  return parseCookies(req)[DOOR_COOKIE] === 'staff' ? STAFF_LOGIN : '/login';
+}
+
 // ===== AUTH MIDDLEWARE =====
 
 function requireAuth(req, res, next) {
@@ -104,7 +132,7 @@ function requireAuth(req, res, next) {
   if (!session) {
     // API routes return JSON 401; page routes redirect to login
     if (req.path.startsWith('/api/')) return res.status(401).json({ error: 'Unauthorized' });
-    return res.redirect('/login');
+    return res.redirect(signInPath(req));
   }
   req.session = session;
   next();
@@ -153,7 +181,7 @@ function requireMember(req, res, next) {
 
 function requireAdminPage(req, res, next) {
   const session = getSession(req);
-  if (!session) return res.redirect('/login');
+  if (!session) return res.redirect(signInPath(req));
   if (session.role !== 'admin') return res.redirect('/');
   req.session = session;
   next();
@@ -196,6 +224,9 @@ module.exports = {
   getSession,
   setSessionCookie,
   clearSessionCookie,
+  setSignInDoor,
+  signInPath,
+  STAFF_LOGIN,
   requireAuth,
   requireAdmin,
   requirePerm,

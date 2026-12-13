@@ -2,7 +2,7 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
 const { getDB } = require('../database/db');
-const { wrap, loginLimiter, signSession, setSessionCookie, clearSessionCookie, getSession } = require('../middleware');
+const { wrap, loginLimiter, signSession, setSessionCookie, clearSessionCookie, getSession, setSignInDoor, signInPath } = require('../middleware');
 const { sendEmail, isConfigured: emailConfigured, emailChangedNoticeEmail } = require('../lib/email');
 const log = require('../lib/log');
 
@@ -26,7 +26,13 @@ function serverEsc(str) {
 // above a Sign in button is noise — the other pages keep theirs, since
 // "Activate your account" is the only thing naming the task). Everything
 // dropped visually stays in the accessibility tree.
-function authPage({ title, heading, sub, body, error, info, link, variant, top = '', after = '' }) {
+//
+// `door: 'staff'` is the staff side: the same page with its own headline and
+// a small Staff tag above the panel heading. On a phone the login variant
+// hides that heading, so the tag moves up above the headline there.
+function authPage({ title, heading, sub, body, error, info, link, variant, door, top = '', after = '' }) {
+  const isStaff = door === 'staff';
+  const tag = '<span class="staff-tag">Staff</span>';
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -184,6 +190,13 @@ function authPage({ title, heading, sub, body, error, info, link, variant, top =
       .is-login .panel-head,
       .is-login .field > span { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
     }
+    /* The staff side's tag: club tan, white text. */
+    .staff-tag { align-self: flex-start; display: inline-flex; font-size: 11px; font-weight: 700; letter-spacing: .1em; line-height: 1; text-transform: uppercase; color: #fff; background: #a38560; border-radius: 4px; padding: 5px 8px; }
+    .panel-head .staff-tag { margin-bottom: 4px; }
+    .intro .staff-tag { display: none; }
+    @media (max-width: 899px) {
+      .is-login .intro .staff-tag { display: inline-flex; margin-bottom: -6px; }
+    }
     /* Staff sign-in additions (design_handoff_staff_accounts) */
     .sa-steps { display: flex; align-items: center; gap: 8px; }
     .sa-step { display: flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 600; line-height: 1; color: rgba(255,255,255,.5); white-space: nowrap; }
@@ -224,12 +237,14 @@ function authPage({ title, heading, sub, body, error, info, link, variant, top =
   <div class="row">
     <div class="intro">
       <img class="crest" src="/assets/WSRC_Logo_Grey%203.png" alt="WSRC">
-      <h2 class="headline">Welcome Back.</h2>
-      <p class="blurb">Court booking, leagues, ladder, and events for WSRC members.</p>
+      ${isStaff ? tag : ''}
+      <h2 class="headline">${isStaff ? 'Club staff.' : 'Welcome Back.'}</h2>
+      <p class="blurb">${isStaff ? 'Players, leagues, bookings and club settings, for the people who run WSRC.' : 'Court booking, leagues, ladder, and events for WSRC members.'}</p>
     </div>
     <div class="panel">
       ${top}
       <div class="panel-head">
+        ${isStaff ? tag : ''}
         <h1>${heading || title}</h1>
         ${sub ? `<p class="panel-sub">${sub}</p>` : ''}
       </div>
@@ -253,8 +268,8 @@ function authPage({ title, heading, sub, body, error, info, link, variant, top =
 
 // data-mph is the placeholder the mobile layout swaps in, where the label is
 // dropped. Field names, actions and autocomplete values are unchanged.
-function loginFormBody() {
-  return `<form method="POST" action="/login">
+function loginFormBody(action = '/login') {
+  return `<form method="POST" action="${action}">
     <div class="fields">
       <label class="field"><span>Email</span>
         <input type="email" name="email" placeholder="your@email.com" data-mph="Email" autocomplete="email">
@@ -302,14 +317,32 @@ function loginPage(extra = {}) {
   });
 }
 
+// The staff side's sign-in: the same form on the staff page. The admin
+// account signs in here too, with a blank email and the club password.
+function staffLoginPage(extra = {}) {
+  return authPage({
+    title: 'Staff Sign In',
+    heading: 'Staff sign-in',
+    sub: 'Use your staff account. It can share an email with your player account.',
+    body: loginFormBody('/admin'),
+    link: { href: '/admin/forgot-password', text: 'Forgot password?' },
+    variant: 'login',
+    door: 'staff',
+    ...extra,
+  });
+}
+
 // A page with a message instead of a form: expired links, and the
-// forgot-password note.
-function messagePage(title, heading, message, link = { href: '/login', text: 'Back to login' }) {
+// forgot-password note. `door: 'staff'` renders it on the staff side, with
+// its way back to the staff sign-in.
+function messagePage(title, heading, message, link, { door } = {}) {
+  const back = door === 'staff' ? { href: '/admin', text: 'Back to staff sign-in' } : { href: '/login', text: 'Back to login' };
   return authPage({
     title,
     heading,
     body: `<p class="note">${message}</p>`,
-    link,
+    link: link || back,
+    door,
   });
 }
 
@@ -320,26 +353,29 @@ router.get('/login', (req, res) => {
   res.send(loginPage());
 });
 
+// Player accounts, plus the admin account. A staff account signs in only on
+// the staff page (staffAuth.js), so an email here is only ever looked up
+// among players, and the same email can belong to a staff account without
+// either one getting in the other's way. Nothing on this page mentions staff.
+//
+// The admin account (a blank email and the club password) still works here
+// as well as on the staff page, as it always has: staff sign in this way
+// today, until each of them has an account of their own.
 router.post('/login', loginLimiter, wrap(async (req, res) => {
   if (!req.body) return res.status(400).send(loginPage({ error: 'Bad request.' }));
   const { email, password } = req.body;
-
-  // Admin login — email blank, password matches env var
-  if (!email || !email.trim()) {
-    if (password === ADMIN_PASSWORD) {
+  if (!email || !String(email).trim()) {
+    if (ADMIN_PASSWORD && password === ADMIN_PASSWORD) {
       setSessionCookie(res, { role: 'admin' });
+      setSignInDoor(res, 'player');
       return res.redirect('/');
     }
     return res.status(401).send(loginPage({ error: 'Incorrect password.' }));
   }
 
-  // Player login — email + bcrypt password via user_accounts
   const db = getDB();
-  const player = db.prepare('SELECT * FROM players WHERE LOWER(email) = LOWER(?)').get([email.trim()]);
+  const player = db.prepare('SELECT * FROM players WHERE LOWER(email) = LOWER(?)').get([String(email).trim()]);
   if (!player) {
-    // Not a player: perhaps a staff member, who signs in on the same form.
-    const staffRow = require('../lib/staff').getByEmail(email);
-    if (staffRow) return require('./staffAuth').passwordSignIn(req, res, staffRow, password);
     return res.status(401).send(loginPage({ error: 'Invalid email or password.' }));
   }
   const account = db.prepare('SELECT * FROM user_accounts WHERE player_id = ?').get(player.id);
@@ -352,12 +388,16 @@ router.post('/login', loginLimiter, wrap(async (req, res) => {
   }
 
   setSessionCookie(res, { role: 'player', playerId: player.id });
+  setSignInDoor(res, 'player');
   res.redirect('/');
 }));
 
+// Back to the page this person signs in on: staff to the staff page, players
+// to the player page, the admin account to whichever one it used.
 router.get('/logout', (req, res) => {
+  const to = signInPath(req, getSession(req));
   clearSessionCookie(res);
-  res.redirect('/login');
+  res.redirect(to);
 });
 
 // ===== MOBILE AUTH =====
@@ -419,6 +459,7 @@ router.post('/invite/:token', wrap(async (req, res) => {
   const hash = await bcrypt.hash(password, 12);
   db.prepare('UPDATE user_accounts SET password_hash = ?, invite_token = NULL, invite_expires = NULL WHERE player_id = ?').run(hash, account.player_id);
   setSessionCookie(res, { role: 'player', playerId: account.player_id });
+  setSignInDoor(res, 'player');
   res.redirect('/');
 }));
 
@@ -449,6 +490,7 @@ router.post('/reset-password/:token', wrap(async (req, res) => {
   const hash = await bcrypt.hash(password, 12);
   db.prepare('UPDATE user_accounts SET password_hash = ?, reset_token = NULL, reset_expires = NULL WHERE player_id = ?').run(hash, account.player_id);
   setSessionCookie(res, { role: 'player', playerId: account.player_id });
+  setSignInDoor(res, 'player');
   res.redirect('/');
 }));
 
@@ -493,4 +535,6 @@ module.exports = router;
 module.exports.authPage = authPage;
 module.exports.messagePage = messagePage;
 module.exports.loginPage = loginPage;
+module.exports.staffLoginPage = staffLoginPage;
+module.exports.loginFormBody = loginFormBody;
 module.exports.serverEsc = serverEsc;

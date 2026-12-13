@@ -4,7 +4,7 @@
 //
 //   const app = boot(file, ({ run }) => { run("INSERT INTO players ..."); });
 //   const admin = client(app);
-//   await admin.login('', 'pw');                  // '302' on success
+//   await admin.login('', 'pw');                  // '302' on success (the admin account)
 //   const list = await admin.get('/api/players'); // parsed JSON
 //   const r = await admin.send('POST', '/api/players', { name: 'X' });
 //   r.status, r.body (parsed), r.text (raw)
@@ -51,8 +51,14 @@ function client(app) {
   };
   return {
     agent,
-    /** Sign in like the form does. Resolves to the status as a string ('302' = in). */
-    login: async (email, password) => String((await once(() => agent.post('/login').type('form').send({ email, password }))).status),
+    /**
+     * Sign in like the form does. Resolves to the status as a string ('302' = in).
+     * A player signs in on /login; a blank email is the admin account, which
+     * signs in on the staff page.
+     */
+    login: async (email, password) => String((await once(() => agent.post(email ? '/login' : '/admin').type('form').send({ email, password }))).status),
+    /** Sign in on the staff page, as a staff account does. */
+    staffLogin: async (email, password) => String((await once(() => agent.post('/admin').type('form').send({ email, password }))).status),
     me,
     /** GET, parsed JSON body. */
     get: async (p) => (await once(() => agent.get(p))).body,

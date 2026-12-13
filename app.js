@@ -8,7 +8,7 @@ const express = require('express');
 const path = require('path');
 const crypto = require('crypto');
 const { getDB, schemaStatus } = require('./database/db');
-const { getSession, requireCsrf, parseCookies } = require('./middleware');
+const { getSession, requireCsrf, parseCookies, signInPath } = require('./middleware');
 
 // ===== APP ADDRESSES =====
 // Every page of the app has its own address (renderer/router.js). Any GET for
@@ -128,7 +128,7 @@ function createApp() {
       if (req.method === 'GET' && _isAppPage(req.path) && req.path !== '/') {
         res.append('Set-Cookie', `${AFTER_LOGIN}=${encodeURIComponent(req.originalUrl)}; Path=/; Max-Age=900; HttpOnly; SameSite=Lax`);
       }
-      return res.redirect('/login');
+      return res.redirect(signInPath(req));
     }
     req.session = session;
     // Just signed in, with a page remembered from before: go there.
