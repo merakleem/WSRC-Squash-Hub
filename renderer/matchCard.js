@@ -342,3 +342,39 @@ export async function openMatchCard(matchId) {
     window.navigate('reportScore', { matchId: card.id });
   });
 }
+
+/**
+ * Open the match card for a match described by the caller rather than loaded
+ * by id - Find a Match's bookings, which are not results yet. `kicker`
+ * replaces the card's label and `footHTML` takes the place of the score
+ * button; `onOpen` wires anything in it.
+ */
+export function openMatchCardFrom(card, { kicker = null, footHTML = '', onOpen = null } = {}) {
+  modal.open('Match', _cardHTML({ ...card, can_submit_score: false }), { medium: true });
+  if (kicker) {
+    const k = document.querySelector('#modalBody .mc-kicker');
+    if (k) k.textContent = kicker;
+  }
+  if (footHTML) {
+    const foot = document.createElement('div');
+    foot.className = 'mc-foot';
+    foot.innerHTML = footHTML;
+    document.querySelector('#modalBody .mc-card')?.appendChild(foot);
+  }
+  document.getElementById('mcClose')?.addEventListener('click', () => modal.close());
+  const h2hToggle = document.getElementById('mcH2hToggle');
+  h2hToggle?.addEventListener('click', () => {
+    const open = h2hToggle.closest('.mc-h2h').classList.toggle('mc-h2h--open');
+    h2hToggle.setAttribute('aria-expanded', String(open));
+    h2hToggle.querySelector('span').textContent = open ? 'Hide head-to-head' : 'View head-to-head';
+  });
+  document.querySelectorAll('#modalBody .mc-name').forEach((el) => {
+    el.addEventListener('click', () => {
+      const pid = Number(el.dataset.playerId);
+      if (!pid) return;
+      modal.close();
+      window.openPlayerProfile(pid);
+    });
+  });
+  if (onOpen) onOpen(document.getElementById('modalBody'));
+}

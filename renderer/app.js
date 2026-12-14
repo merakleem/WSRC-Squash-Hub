@@ -25,6 +25,7 @@ const PAGES = {
   events: () => import('./pages/events.js'),
   courtBooking: () => import('./pages/courtBooking.js'),
   settings: () => import('./pages/settings.js'),
+  findMatch: () => import('./pages/findMatch.js'),
   staff: () => import('./pages/staffSettings.js'),
 };
 // The league page keeps an edit mode that must end when you leave it. Only
@@ -145,6 +146,7 @@ function _markPageEnter(contentEl) {
 function renderPage() {
   const contentEl = document.querySelector('.content');
   _markPageEnter(contentEl);
+  document.body.classList.toggle('page-fm', state.page === 'findMatch' && !isAdmin());
   contentEl.classList.remove('content--flush', 'content--dashboard', 'content--member-dash', 'content--schedule', 'content--court-booking', 'ca-page');
   _setConflictCursor(false); // clear any stuck drag cursor from the schedule page
   // Only the newest navigation draws: a page whose code arrives after the
@@ -164,6 +166,7 @@ function renderPage() {
     case 'dashboard':        run('dashboard', 'renderDashboard'); break;
     case 'players':          run('players', 'renderPlayers'); break;
     case 'ladder':           run('ladder', 'renderLadder', 'resetLadderSeason'); break;
+    case 'findMatch':        if (isAdmin() ? !can('schedule') : !isMember()) { navigate('dashboard'); return; } run('findMatch', 'renderFindMatch'); break;
     case 'activity':         run('dashboard', 'renderClubActivity'); break;
     case 'schedule':         if (!_allowed('schedule', 'The court schedule is managed by staff with the Court schedule and bookings permission.')) return; run('schedule', 'renderSchedule'); break;
     case 'clubSettings':     run('dashboard', 'renderClubSettings'); break;
@@ -373,6 +376,12 @@ window.addEventListener('DOMContentLoaded', async () => {
   // through the API.
   if (!isAdmin() && isMember()) {
     document.getElementById('navCourtBooking').style.display = '';
+  }
+
+  // Find a Match books courts, so it is for members too; the club side gets
+  // its view of who is searching with the court schedule permission.
+  if ((!isAdmin() && isMember()) || (isAdmin() && can('schedule'))) {
+    document.getElementById('navFindMatch').style.display = '';
   }
 
   // Tournaments are for everyone: members sign up from there.

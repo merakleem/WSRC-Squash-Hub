@@ -186,5 +186,16 @@ if (typeof window !== 'undefined' && !window.api) {
       const qs = opts ? '?' + new URLSearchParams(opts).toString() : '';
       return _apiFetch('DELETE', `/api/bookings/${id}${qs}`);
     },
+
+    // Find a Match
+    getFindMatch:        ()        => _apiFetch('GET',    '/api/find-match'),
+    saveFindMatchPrefs:  (d)       => _apiFetch('PUT',    '/api/find-match/prefs', d),
+    startFindMatch:      ()        => _apiFetch('POST',   '/api/find-match/search'),
+    cancelFindMatch:     ()        => _apiFetch('DELETE', '/api/find-match/search'),
+    famSearching:        ()        => _apiFetch('GET',    '/api/find-match/admin/searching'),
+    famMatches:          (o = {})  => _apiFetch('GET',    `/api/find-match/admin/matches?${new URLSearchParams(o).toString()}`),
+    famMatchCard:        (id)      => _apiFetch('GET',    `/api/find-match/admin/matches/${id}/card`),
+    famCancelSearch:     (id)      => _apiFetch('POST',   `/api/find-match/admin/searches/${id}/cancel`),
+    famCancelMatch:      (id)      => _apiFetch('POST',   `/api/find-match/admin/matches/${id}/cancel`),
   };
 }
