@@ -41,7 +41,6 @@ async function start() {
     }, `Play WSRC is running on http://localhost:${PORT}`);
   });
   startBackups();
-  require('./services/findMatchService').startMatcher();
 
   // ===== SHUTDOWN =====
   // Railway sends SIGTERM on every redeploy. Stop taking connections, fold the
@@ -53,7 +52,6 @@ async function start() {
     stopping = true;
     log.info({ signal }, 'shutting down');
     stopBackups();
-    require('./services/findMatchService').stopMatcher();
     const cap = setTimeout(() => { log.warn('shutdown timed out; exiting'); process.exit(0); }, 10000);
     cap.unref();
     await new Promise((resolve) => server.close(resolve));

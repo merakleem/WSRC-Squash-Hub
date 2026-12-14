@@ -657,6 +657,8 @@ const MIGRATIONS = [
       h.createIndex('CREATE INDEX idx_activity_log_at ON activity_log (at)');
     },
   },
+  // Find a Match is parked on the find-a-match branch. Its tables stay so
+  // databases that already ran this keep the same migration numbers.
   {
     id: 35, name: 'find a match: preferences, searches and the matches it books',
     up: (db, h) => {

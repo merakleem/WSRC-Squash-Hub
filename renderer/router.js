@@ -6,7 +6,6 @@
 //
 //   /                         dashboard
 //   /ladder                   ladder
-//   /find-match               Find a Match
 //   /leagues, /leagues/new, /leagues/:id
 //   /tournaments, /tournaments/new, /tournaments/:id
 //   /events, /events/:id
@@ -19,7 +18,7 @@
 //   /settings                 a member's own settings
 
 const SIMPLE = {
-  dashboard: '/', ladder: '/ladder', findMatch: '/find-match', leagues: '/leagues', createLeague: '/leagues/new',
+  dashboard: '/', ladder: '/ladder', leagues: '/leagues', createLeague: '/leagues/new',
   tournaments: '/tournaments', createTournament: '/tournaments/new', events: '/events', courtBooking: '/book',
   players: '/players', activity: '/activity', schedule: '/schedule', settings: '/settings', reportScore: '/report-score',
 };
@@ -54,7 +53,6 @@ export function parse(pathname, search = '') {
   if (!a) return { page: 'dashboard', params: {} };
   switch (a) {
     case 'ladder': return { page: 'ladder', params: {} };
-    case 'find-match': return { page: 'findMatch', params: {} };
     case 'book': return { page: 'courtBooking', params: {} };
     case 'activity': return { page: 'activity', params: {} };
     case 'schedule': return { page: 'schedule', params: {} };
