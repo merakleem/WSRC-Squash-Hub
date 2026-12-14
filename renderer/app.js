@@ -131,24 +131,6 @@ function _allowed(perm, sentence) {
   return false;
 }
 
-// ===== TOP BAR EDGE =====
-// The top bar draws its bottom border only while the page under it is
-// scrolled. Most pages scroll .content itself, but a flush page scrolls its own
-// panels, so any vertical scroller inside the page counts: scroll events do
-// not bubble, hence the capture phase. A scroller that only moves sideways is
-// ignored, or swiping a table would wipe the edge.
-const _topbar = document.querySelector('.topbar');
-const _mainContent = document.getElementById('mainContent');
-function _syncTopbarEdge(scroller) {
-  _topbar.classList.toggle('is-scrolled', !!scroller && scroller.scrollTop > 0);
-}
-document.querySelector('.main-wrapper').addEventListener('scroll', (e) => {
-  const el = e.target;
-  if (!(el instanceof Element) || !_mainContent.contains(el)) return;
-  if (el.scrollHeight <= el.clientHeight) return;
-  _syncTopbarEdge(el);
-}, true);
-
 // A new page fades in. The class stays on just long enough for the page's
 // first render (some pages fill in after a fetch), then comes off so later
 // re-renders - a filter, a sort - don't flicker.
@@ -162,7 +144,6 @@ function _markPageEnter(contentEl) {
 }
 
 function renderPage() {
-  _syncTopbarEdge(null);
   const contentEl = document.querySelector('.content');
   _markPageEnter(contentEl);
   document.body.classList.toggle('page-fm', state.page === 'findMatch' && !isAdmin());
